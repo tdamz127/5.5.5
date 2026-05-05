@@ -5,7 +5,7 @@ import hmac
 import hashlib
 import requests
 import concurrent.futures
-from flask import jsonify
+from flask import jsonify, request
 from sqlalchemy import text
 from extensions import db
 import services
@@ -319,14 +319,14 @@ def get_auto_ads_list():
             max_usdt_configured = user_settings.get('qty_usdt', "2000")
             
             pays_badges = "".join([f'<span class="badge bg-white text-dark border me-1 mb-1 shadow-sm" style="font-weight: 500;">{p}</span>' for p in cfg_pays])
-            btn_setting = f'''<button class="btn btn-sm btn-outline-secondary py-0 px-2 ms-2 fw-bold" style="font-size:0.75rem" onclick="openSettingsModal('{config_key}', '{settings_json_str}')" title="Cài đặt Hạn mức & Bộ lọc">⚙️</button>'''
+            btn_setting = f'''<button class="btn btn-sm btn-outline-secondary py-0 px-2 ms-2 fw-bold" style="font-size:0.75rem" onclick="openSettingsModal('{config_key}', '{settings_json_str}')" title="Cấu hình Auto">⚙ Cấu hình</button>'''
             
             if side_code == '0':
                 opt_price = cfg.get('opt_buy_price', 'N/A')
                 clean_price_str = str(opt_price).replace(',', '') if opt_price != 'N/A' else '0'
                 pays_json_str = json.dumps(cfg_pays).replace('"', '&quot;')
                 
-                btn_create = f'<button id="btn-create-0-{config_key}" class="btn btn-sm btn-success shadow-sm w-100 mt-2 fw-bold" onclick="createAd(this)" data-fiat="{cfg_fiat}" data-price="{clean_price_str}" data-pays="{pays_json_str}" data-pending-usdt="{config_pending_sum}" data-max-usdt="{max_usdt_configured}" data-idx="{idx}">+ Tạo thủ công</button>'
+                btn_create = f'<button id="btn-create-0-{config_key}" class="btn btn-sm btn-success shadow-sm w-100 mt-2 fw-bold" onclick="createAd(this)" data-fiat="{cfg_fiat}" data-price="{clean_price_str}" data-pays=\'{pays_json_str}\' data-pending-usdt="{config_pending_sum}" data-max-usdt="{max_usdt_configured}" data-idx="{idx}">Tạo QC Mua</button>'
                 
                 auto_create_switch = f'''
                 <div class="d-flex align-items-center justify-content-between mt-2 mb-0 bg-white border rounded py-1 px-2 shadow-sm" title="Tự động Sửa Giá">
@@ -340,13 +340,13 @@ def get_auto_ads_list():
                     </div>
                 </div>
                 '''
-                opt_price_html = f'<div class="mt-2 w-100"><span id="ref-price-0-{config_key}" class="badge bg-success-subtle text-success border border-success-subtle shadow-sm w-100 text-start py-2" style="font-size:0.8rem">🏷️ Giá tham chiếu: {opt_price}</span></div>{btn_create}{auto_create_switch}'
+                opt_price_html = f'<div class="mt-2 w-100"><span id="ref-price-0-{config_key}" class="badge bg-success-subtle text-success border border-success-subtle shadow-sm w-100 text-start px-2 py-2" style="font-size:0.85rem;">Giá tham khảo: {opt_price}</span>{btn_create}{auto_create_switch}</div>'
             else:
                 opt_price = cfg.get('opt_sell_price', 'N/A')
                 clean_price_str = str(opt_price).replace(',', '') if opt_price != 'N/A' else '0'
                 pays_json_str = json.dumps(cfg_pays).replace('"', '&quot;')
                 
-                btn_create_sell = f'<button class="btn btn-sm btn-danger shadow-sm w-100 mt-2 fw-bold" onclick="createSellAdForConfirmed(this)" data-config="{config_key}" data-fiat="{cfg_fiat}" data-price="{clean_price_str}" data-pays="{pays_json_str}" data-idx="{idx}">🚀 Quét & Tạo QC Bán</button>'
+                btn_create_sell = f'<button class="btn btn-sm btn-danger shadow-sm w-100 mt-2 fw-bold" onclick="createSellAdForConfirmed(this)" data-config="{config_key}" data-fiat="{cfg_fiat}" data-price="{clean_price_str}" data-pays=\'{pays_json_str}\' data-idx="{idx}">Tạo QC Bán</button>'
                 opt_price_html = f'<div class="mt-2 w-100">{btn_create_sell}<div id="sell-msg-{config_key}" class="mt-2"></div></div>'
             
             left_col_content = f'<div class="d-flex flex-wrap align-items-center mb-1"><span class="badge bg-primary shadow-sm px-2 py-1">{cfg_fiat}</span>{btn_setting}</div><div class="d-flex flex-wrap mt-2">{pays_badges}</div>{opt_price_html}'
@@ -447,7 +447,7 @@ def get_auto_ads_list():
                             current_g = assign_info.get('group', "") if isinstance(assign_info, dict) else assign_info
                             is_conf = assign_info.get('is_confirmed', 0) if isinstance(assign_info, dict) else 0
                             
-                            confirm_badge = '<span style="color: #0f5132; font-weight: bold; background-color: #d1e7dd; border: 1px solid #badbcc; padding: 3px 8px; border-radius: 6px; font-size: 11px; margin-left: 8px;">✅ Đã xác nhận</span>' if is_conf else ""
+                            confirm_badge = '<span style="color: #0f5132; font-weight: bold; background-color: #d1e7dd; border: 1px solid #badbcc; padding: 3px 8px; border-radius: 6px; font-size: 11px; margin-left: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); display: inline-flex; align-items: center;"><i class="fas fa-check-circle me-1"></i>Đã XN</span>' if is_conf else ''
                             
                             assign_html = ""
                             if side_code == '0':
@@ -458,7 +458,7 @@ def get_auto_ads_list():
                                         <option value="">- Chọn -</option>
                                         {opts}
                                     </select>
-                                    <button class="btn btn-sm btn-primary fw-bold text-nowrap shadow-sm" style="font-size: 0.75rem;" onclick="assignOrder('{o_id}', '{f_cur}', '{f_amt}', '{t_amt}', '{acc_email}', '{acc_group}', 'assign-group-{o_id}', this)">Lưu / Gán</button>
+                                    <button class="btn btn-sm btn-primary fw-bold text-nowrap shadow-sm" style="font-size: 0.75rem;" onclick="assignOrder('{o_id}', '{f_cur}', '{f_amt}', '{t_amt}', '{acc_email}', '{acc_group}')">Phân Đơn</button>
                                 </div>
                                 """
 
@@ -553,7 +553,7 @@ def get_auto_ads_list():
                     current_g = assign_info.get('group', "") if isinstance(assign_info, dict) else assign_info
                     is_conf = assign_info.get('is_confirmed', 0) if isinstance(assign_info, dict) else 0
                     
-                    confirm_badge = '<span style="color: #0f5132; font-weight: bold; background-color: #d1e7dd; border: 1px solid #badbcc; padding: 3px 8px; border-radius: 6px; font-size: 11px; margin-left: 8px;">✅ Đã xác nhận</span>' if is_conf else ""
+                    confirm_badge = '<span style="color: #0f5132; font-weight: bold; background-color: #d1e7dd; border: 1px solid #badbcc; padding: 3px 8px; border-radius: 6px; font-size: 11px; margin-left: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); display: inline-flex; align-items: center;"><i class="fas fa-check-circle me-1"></i>Đã XN</span>' if is_conf else ''
 
                     assign_html = ""
                     if side_code == '0':
@@ -564,7 +564,7 @@ def get_auto_ads_list():
                                 <option value="">- Chọn -</option>
                                 {opts}
                             </select>
-                            <button class="btn btn-sm btn-primary fw-bold text-nowrap shadow-sm" style="font-size: 0.75rem;" onclick="assignOrder('{o_id}', '{f_cur}', '{f_amt}', '{t_amt}', '{acc_email}', '{acc_group}', 'assign-group-{o_id}', this)">Lưu / Gán</button>
+                            <button class="btn btn-sm btn-primary fw-bold text-nowrap shadow-sm" style="font-size: 0.75rem;" onclick="assignOrder('{o_id}', '{f_cur}', '{f_amt}', '{t_amt}', '{acc_email}', '{acc_group}')">Phân Đơn</button>
                         </div>
                         """
 
@@ -615,7 +615,7 @@ def get_auto_ads_list():
             html_blocks += '<tbody id="tbody-unmatched">'
             
             rowspan = sum(1 + len(orders_by_ad.get(ad['id'], [])) for ad in unmatched_ads) + len(side_unmatched_orders)
-            left_td_unmatched = f'<td rowspan="{rowspan}" class="bg-danger-subtle border-end px-3 py-3 text-center align-middle"><span class="badge bg-danger shadow-sm mb-1">⚠️ Chưa phân loại</span></td>'
+            left_td_unmatched = f'<td rowspan="{rowspan}" class="bg-danger-subtle border-end px-3 py-3 text-center align-middle"><span class="badge bg-danger shadow-sm mb-1">⚠️ Chưa phân loại</span><div class="text-muted" style="font-size: 0.75rem;">Không khớp với cấu hình Market nào.</div></td>'
             
             is_first_row = True
             
@@ -697,7 +697,7 @@ def get_auto_ads_list():
                         current_g = assign_info.get('group', "") if isinstance(assign_info, dict) else assign_info
                         is_conf = assign_info.get('is_confirmed', 0) if isinstance(assign_info, dict) else 0
                         
-                        confirm_badge = '<span style="color: #0f5132; font-weight: bold; background-color: #d1e7dd; border: 1px solid #badbcc; padding: 3px 8px; border-radius: 6px; font-size: 11px; margin-left: 8px;">✅ Đã xác nhận</span>' if is_conf else ""
+                        confirm_badge = '<span style="color: #0f5132; font-weight: bold; background-color: #d1e7dd; border: 1px solid #badbcc; padding: 3px 8px; border-radius: 6px; font-size: 11px; margin-left: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); display: inline-flex; align-items: center;"><i class="fas fa-check-circle me-1"></i>Đã XN</span>' if is_conf else ''
                         
                         assign_html = ""
                         if side_code == '0':
@@ -708,7 +708,7 @@ def get_auto_ads_list():
                                     <option value="">- Chọn -</option>
                                     {opts}
                                 </select>
-                                <button class="btn btn-sm btn-primary fw-bold text-nowrap shadow-sm" style="font-size: 0.75rem;" onclick="assignOrder('{o_id}', '{f_cur}', '{f_amt}', '{t_amt}', '{acc_email}', '{acc_group}', 'assign-group-{o_id}', this)">Lưu / Gán</button>
+                                <button class="btn btn-sm btn-primary fw-bold text-nowrap shadow-sm" style="font-size: 0.75rem;" onclick="assignOrder('{o_id}', '{f_cur}', '{f_amt}', '{t_amt}', '{acc_email}', '{acc_group}')">Phân Đơn</button>
                             </div>
                             """
 
@@ -758,3 +758,70 @@ def get_auto_ads_list():
         html_blocks = "<div class='text-center py-5 text-muted'>Không có dữ liệu quảng cáo.</div>"
         
     return jsonify({"status": "success", "html": html_blocks})
+
+@main_bp.route('/api/get_exact_sell_price', methods=['POST'])
+def get_exact_sell_price():
+    data = request.json
+    currency = data.get('fiat', '').upper()
+    payments_list = data.get('payments', [])
+    target_amount = float(data.get('fiat_amt', 0))
+    
+    try:
+        from models import Setting, P2PData
+        from sqlalchemy import cast, Float
+        setting = Setting.query.first()
+        min_execute_rate = setting.min_execute_rate if setting else 0.0
+        
+        q = P2PData.query.filter_by(currency=currency, side='1')
+        if min_execute_rate > 0: 
+            q = q.filter(cast(P2PData.recent_execute_rate, Float) >= min_execute_rate)
+            
+        raw_items = q.order_by(cast(P2PData.price, Float).asc()).all()
+        
+        valid_prices = []
+        for item in raw_items:
+            if payments_list:
+                ad_payments = [p.strip() for p in str(item.payments).split(',')]
+                has_exact_match = False
+                for pp in payments_list:
+                    if pp.strip() in ad_payments:
+                        has_exact_match = True
+                        break
+                if not has_exact_match:
+                    continue
+                    
+            try:
+                price_val = float(str(item.price).replace(',', '').strip())
+                min_a = float(str(item.min_amount).replace(',', '').strip())
+                max_a = float(str(item.max_amount).replace(',', '').strip())
+                
+                if target_amount > 0:
+                    if target_amount < min_a or target_amount > max_a:
+                        continue
+                        
+                valid_prices.append(price_val)
+            except:
+                continue 
+                
+        if not valid_prices:
+            return jsonify({"status": "error", "message": "Không tìm thấy giá Bán nào phù hợp với số tiền này trên thị trường."})
+            
+        if len(valid_prices) > 1:
+            diff = valid_prices[1] - valid_prices[0]
+            if diff / valid_prices[0] > 0.05:
+                best_price = valid_prices[1]
+            else:
+                best_price = valid_prices[0]
+        else:
+            best_price = valid_prices[0]
+            
+        currency_scale = 2 if '.' in str(best_price) else 0
+        step = 10**-currency_scale if currency_scale > 0 else 1
+        suggested_price = best_price - step
+        
+        return jsonify({
+            "status": "success", 
+            "price": f"{suggested_price:.{currency_scale}f}" if currency_scale > 0 else str(int(suggested_price))
+        })
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
