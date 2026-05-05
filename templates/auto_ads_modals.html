@@ -1,0 +1,151 @@
+    <!-- Modal Cài đặt Mặc định cho QC -->
+    <div class="modal fade" id="adConfigModal" tabindex="-1" aria-labelledby="adConfigModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg">
+          <div class="modal-header bg-secondary text-white">
+            <h5 class="modal-title fw-bold">Cài đặt Quảng Cáo Mặc định</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body text-dark">
+            <input type="hidden" id="config-key-input">
+            
+            <h6 class="fw-bold border-bottom pb-2 mb-3 text-primary">I. Thông số cơ bản</h6>
+            <div class="row g-3 mb-4">
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">Số lượng USDT tối đa</label>
+                    <input type="number" class="form-control" id="cfg-qty" value="2000">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">Hạn mức Min (USDT)</label>
+                    <input type="number" class="form-control" id="cfg-min" value="50">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">Hạn mức Max (USDT)</label>
+                    <input type="number" class="form-control" id="cfg-max" value="2000">
+                </div>
+                <div class="col-md-3 locked-setting">
+                    <label class="form-label fw-bold">Thời gian TT 🔒</label>
+                    <select class="form-select text-danger fw-bold" id="cfg-period" disabled>
+                        <option value="30" selected>30 phút</option>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-bold">Ghi chú (Remark)</label>
+                    <textarea class="form-control" id="cfg-remark" rows="2" placeholder="Nội dung remark..."></textarea>
+                </div>
+            </div>
+
+            <h6 class="fw-bold border-bottom pb-2 mb-3 text-primary">II. Điều kiện giao dịch (Trading Preference)</h6>
+            <div class="pref-card">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="locked-setting mb-3 border-bottom pb-2">
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="pref-isKyc" checked disabled>
+                                <label class="form-check-label fw-bold text-danger" for="pref-isKyc">Yêu cầu KYC 🔒</label>
+                            </div>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="pref-isEmail" checked disabled>
+                                <label class="form-check-label fw-bold text-danger" for="pref-isEmail">Yêu cầu Email 🔒</label>
+                            </div>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="pref-isMobile" checked disabled>
+                                <label class="form-check-label fw-bold text-danger" for="pref-isMobile">Yêu cầu SĐT 🔒</label>
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" id="pref-hasUnPostAd">
+                            <label class="form-check-label fw-bold" for="pref-hasUnPostAd">Chỉ GD với người không có QC</label>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="pref-hasRegisterTime" onchange="togglePrefInput('RegisterTime')">
+                            <label class="form-check-label fw-bold" for="pref-hasRegisterTime">Yêu cầu số ngày Đăng ký</label>
+                        </div>
+                        <select class="form-select form-select-sm mb-3" id="pref-registerTimeThreshold" disabled>
+                            <option value="15">15 ngày</option>
+                            <option value="30">30 ngày</option>
+                            <option value="90">90 ngày</option>
+                            <option value="180">180 ngày</option>
+                        </select>
+
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="pref-hasOrderFinishNumber" onchange="togglePrefInput('OrderFinishNumber')">
+                            <label class="form-check-label fw-bold" for="pref-hasOrderFinishNumber">Yêu cầu số GD (30 ngày)</label>
+                        </div>
+                        <select class="form-select form-select-sm mb-3" id="pref-orderFinishNumberDay30" disabled>
+                            <option value="5">5 lần</option>
+                            <option value="10">10 lần</option>
+                            <option value="40">40 lần</option>
+                            <option value="60">60 lần</option>
+                        </select>
+
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="pref-hasCompleteRate" onchange="togglePrefInput('CompleteRate')">
+                            <label class="form-check-label fw-bold" for="pref-hasCompleteRate">Yêu cầu Tỷ lệ HT (30 ngày)</label>
+                        </div>
+                        <select class="form-select form-select-sm mb-1" id="pref-completeRateDay30" disabled>
+                            <option value="50">50%</option>
+                            <option value="85">85%</option>
+                            <option value="90">90%</option>
+                            <option value="95">95%</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">Hủy</button>
+            <button type="button" class="btn btn-success fw-bold" id="btn-save-config" onclick="saveAdConfig()">Lưu cấu hình</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Chi tiết Quảng Cáo -->
+    <div class="modal fade" id="adDetailsModal" tabindex="-1" aria-labelledby="adDetailsModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg">
+          <div class="modal-header bg-info text-white">
+            <h5 class="modal-title fw-bold" id="adDetailsModalLabel">Chi tiết Quảng Cáo</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body text-dark">
+            <p><strong>Thời gian thanh toán (Payment Period):</strong> <span id="detail-period" class="text-primary fw-bold"></span> phút</p>
+            <p><strong>Ghi chú (Remark):</strong><br>
+                <div id="detail-remark" class="bg-light p-2 rounded border text-muted" style="min-height: 40px; font-size: 0.9rem; white-space: pre-wrap;"></div>
+            </p>
+            <p class="mb-2"><strong>Điều kiện giao dịch (Trading Preference):</strong></p>
+            <div id="detail-pref-container" class="pref-card bg-white border">
+                <!-- Nội dung sẽ được render bằng JS -->
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Xác nhận Xóa QC -->
+    <div class="modal fade" id="deleteConfirmModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+          <div class="modal-header bg-danger text-white">
+            <h5 class="modal-title fw-bold">Xác nhận Xóa Quảng Cáo</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body fs-6 text-dark" id="delete-modal-body">
+            Bạn có chắc chắn muốn xóa quảng cáo này không?
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">Hủy bỏ</button>
+            <button type="button" class="btn btn-danger fw-bold" id="btn-confirm-delete">Xóa ngay</button>
+          </div>
+        </div>
+      </div>
+    </div>

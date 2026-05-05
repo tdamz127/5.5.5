@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Danh Sách Quảng Cáo Của Tôi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <style>
+        body { background-color: #f4f6f9; font-family: Arial, sans-serif; }
+        .card { border: none; box-shadow: 0 4px 6px rgba(0,0,0,0.1); border-radius: 8px; }
+        .table th { background-color: #e9ecef; color: #333; font-weight: bold; white-space: nowrap; }
+        .badge-buy { background-color: #198754; color: white; padding: 6px 12px; border-radius: 4px; display: inline-block; white-space: nowrap; }
+        .badge-sell { background-color: #dc3545; color: white; padding: 6px 12px; border-radius: 4px; display: inline-block; white-space: nowrap; }
+        .badge-online { background-color: #0dcaf0; color: white; }
+        .badge-offline { background-color: #6c757d; color: white; }
+        .account-list { background-color: #fff; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #dee2e6; }
+        
+        .detail-box { background: #fff; border: 1px solid #dee2e6; border-radius: 6px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
+        .detail-box h6 { border-bottom: 2px solid #e9ecef; padding-bottom: 8px; margin-bottom: 12px; font-weight: bold; }
+        .info-row { margin-bottom: 6px; font-size: 0.9rem; }
+        .info-label { color: #6c757d; display: inline-block; width: 150px; font-weight: 500; }
+        .info-val { color: #212529; font-weight: 600; }
+        .form-label { font-size: 0.85rem; font-weight: bold; color: #495057; margin-bottom: 4px; }
+        .form-control-sm, .form-select-sm { font-weight: 500; font-size: 0.9rem; padding: 6px 10px; }
+        .modal-body { overflow-x: hidden; }
+        .table-updating { opacity: 0.6; pointer-events: none; transition: opacity 0.3s; }
+        
+        /* Tùy chỉnh nút switch Auto Sửa nhỏ gọn */
+        .switch-auto-ad .form-check-input { cursor: pointer; border-color: #dc3545; }
+        .switch-auto-ad .form-check-input:checked { background-color: #dc3545; border-color: #dc3545; }
+    </style>
+</head>
+<body>
+    {% include 'navbar.html' %}
+
+    <!-- ĐOẠN CODE ẨN MENU NẾU NHÚNG TỪ WORDPRESS (CÓ PHÂN QUYỀN) -->
+    {% if allowed_groups_json and allowed_groups_json != '[]' %}
+    <style>
+        /* Ẩn hoàn toàn thanh điều hướng (Menu) */
+        nav, .navbar, .navbar-expand-lg, #navbar {
+            display: none !important;
+        }
+        /* Xóa khoảng trắng thừa bên trên để bảng quảng cáo đẩy lên sát viền */
+        body {
+            padding-top: 10px !important;
+            background-color: transparent !important;
+        }
+    </style>
+    {% endif %}
+
+    <div class="container-fluid py-4">
+        
+        <!-- HEADER MỚI CĂN CHỈNH GỌN GÀNG HƠN -->
+        <div class="d-flex flex-column flex-xl-row justify-content-between align-items-start align-items-xl-center mb-4 gap-3">
+            
+            <!-- Cột trái: Tiêu đề & Đồng bộ API -->
+            <div class="d-flex flex-column">
+                <h3 class="mb-1 text-dark fw-bold text-nowrap">📋 Cấu hình Quảng Cáo</h3>
+                <div class="d-flex align-items-center mt-1">
+                    <span class="text-muted fw-bold me-2" style="font-size: 0.85rem;">Đồng bộ API:</span>
+                    <span id="lastSyncTime" class="badge bg-white text-dark border shadow-sm px-2 py-1 me-2" style="font-size: 0.8rem;">Đang tải...</span>
+                    <button id="btnForceSync" onclick="forceSyncAccounts()" class="btn btn-sm btn-outline-primary shadow-sm py-0 px-2 fw-bold" style="font-size: 0.75rem; height: 24px;">
+                        ⚡ Làm mới
+                    </button>
+                    <span id="syncStatusMsg" class="ms-2 fw-bold" style="display:none; font-size: 0.85rem;"></span>
+                </div>
+            </div>
+            
+            <!-- Cột phải: Các bộ điều khiển -->
+            <div class="d-flex flex-wrap justify-content-xl-end gap-2 align-items-center w-100">
+                <!-- BỘ AUTO REFRESH VÀ SỬA GIÁ (GỘP CHUNG) -->
+                <div class="d-flex align-items-center bg-white px-3 py-1 rounded border shadow-sm position-relative">
+                    <span class="text-primary fw-bold me-2" style="font-size: 0.9rem;">⚡ Tự động cập nhật danh sách quảng cáo & Sửa giá (phút):</span>
+                    <div class="input-group input-group-sm" style="width: 80px;">
+                        <input type="number" class="form-control text-center fw-bold text-primary" id="combinedAutoMinutes" onchange="validateAndApplyCombinedAuto()" value="{{ cron_interval }}" min="{{ cron_interval }}" title="Thay đổi số phút để áp dụng ngay">
+                    </div>
+                    <div class="form-check form-switch mb-0 ms-3" style="transform: scale(1.2);" title="Tính năng này bắt buộc chạy ngầm">
+                        <input class="form-check-input bg-success border-success shadow-sm" style="cursor: not-allowed;" type="checkbox" checked disabled>
+                    </div>
+                    <div id="autoUpdateError" class="position-absolute text-danger fw-bold bg-white px-2 py-1 border border-danger rounded shadow" style="font-size: 12px; top: 110%; right: 0; display:none; z-index:99;">
+                        ⚠️ Tối thiểu <span class="minCronVal"></span> phút
+                    </div>
+                </div>
+
+                <select id="statusFilter" class="form-select w-auto fw-bold border shadow-sm text-dark" onchange="renderAds()">
+                    <option value="all">Tất cả trạng thái</option>
+                    <option value="10" selected>🟢 Chỉ Online</option>
+                    <option value="20">⚫ Chỉ Offline</option>
+                </select>
+
+                <select id="groupSelect" class="form-select w-auto fw-bold border shadow-sm text-dark" onchange="loadGroupAds()">
+                    <option value="">-- Chọn nhóm --</option>
+                </select>
+
+                <button id="btnReload" class="btn btn-primary fw-bold text-nowrap shadow-sm" onclick="loadGroupAds()">🔄 TẢI LẠI</button>
+            </div>
+        </div>
+
+        <div class="account-list" id="accountListContainer" style="display: none;">
+            <h5 class="text-secondary mb-2">👥 Các tài khoản trong nhóm: <span id="currentGroupName" class="text-primary fw-bold"></span></h5>
+            <div id="accountEmailsList" class="text-dark"></div>
+        </div>
+        
+        <div class="d-flex justify-content-end mb-1 align-items-center">
+            <span id="autoUpdateNotice" class="badge bg-warning text-dark fs-6 fw-bold me-3 shadow-sm" style="display:none;">⚡ Đang phân tích ngầm...</span>
+            
+            <!-- VÙNG HIỂN THỊ LỖI AUTO UPDATE -->
+            <div id="autoUpdateErrorLog" class="text-danger fw-bold me-3 text-end" style="font-size: 0.85rem; display:none; max-width: 60%;"></div>
+            
+            <small class="text-muted fw-bold fst-italic text-nowrap">Cập nhật bảng lúc: <span id="adsLastUpdateTime" class="text-primary">--:--:--</span></small>
+        </div>
+
+        <div class="card">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table id="adsTable" class="table table-hover table-striped align-middle mb-0 text-center">
+                        <thead>
+                            <tr>
+                                <th class="text-start text-nowrap">Tài khoản</th>
+                                <th class="text-nowrap">Loại</th>
+                                <th class="text-nowrap">Tiền tệ</th>
+                                <th class="text-nowrap">Giá tham khảo</th>
+                                <th class="text-nowrap">Giá Đặt</th>
+                                <th class="text-nowrap">Tồn Kho (Còn lại)</th>
+                                <th class="text-nowrap">Min - Max</th>
+                                <th class="text-start">Phương thức Thanh toán</th>
+                                <th class="text-nowrap">Trạng thái</th>
+                                <th class="text-nowrap">Hành động</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adsBody">
+                            <tr><td colspan="10" class="text-center py-5 text-muted">Vui lòng chọn một nhóm để xem dữ liệu.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL HIỂN THỊ FULL CHI TIẾT & FORM CẬP NHẬT -->
+    <div class="modal fade" id="adDetailsModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-fullscreen px-4 py-3">
+            <div class="modal-content shadow-lg rounded-3">
+                <div class="modal-header bg-dark text-white rounded-top-3">
+                    <h5 class="modal-title fw-bold">⚙️ Đối chiếu & Cập nhật Quảng Cáo: <span id="md-ad-id" class="text-warning"></span></h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light p-4" id="md-body-content">
+                    <div class="text-center py-5">
+                        <div class="spinner-border text-primary" style="width:3rem; height:3rem;"></div>
+                        <div class="mt-3 fw-bold text-muted">Đang kéo Full dữ liệu từ Bybit...</div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-white border-top">
+                    <span id="updateMsg" class="me-auto fw-bold text-success fs-6" style="display:none;"></span>
+                    <button type="button" class="btn btn-secondary fw-bold px-4" data-bs-dismiss="modal">Thoát</button>
+                    <button type="button" class="btn btn-primary fw-bold px-5" id="btnSubmitUpdate" style="display:none;" onclick="submitAdUpdate()">💾 Lưu Cập Nhật Ngay</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isDataLoaded = false; 
+        let currentAdsList = []; 
+        let currentPricesData = []; 
+        let activeAdInfo = {}; 
+        
+        let combinedAutoInterval = null;
+        const MIN_CRON_INTERVAL = parseInt("{{ cron_interval|default(5) }}") || 5;
+
+        // Lưu trữ các ID quảng cáo đang được bật Auto Update
+        let autoUpdateAdIds = new Set();
+
+        window.onload = function() { 
+            document.querySelectorAll('.minCronVal').forEach(el => el.innerText = MIN_CRON_INTERVAL);
+            fetchGroups(); 
+            setInterval(fetchGroups, 3000);
+
+            // Khởi chạy Auto Refresh & Update ngầm
+            let inputEl = document.getElementById('combinedAutoMinutes');
+            if (inputEl && !inputEl.value) inputEl.value = MIN_CRON_INTERVAL;
+            validateAndApplyCombinedAuto();
+        };
+
+        // ============================================
+        // LOGIC AUTO REFRESH & SỬA GIÁ (GỘP CHUNG)
+        // ============================================
+        function validateAndApplyCombinedAuto() {
+            let inputEl = document.getElementById('combinedAutoMinutes');
+            let errorEl = document.getElementById('autoUpdateError');
+            let val = parseInt(inputEl.value);
+            
+            if (isNaN(val) || val < MIN_CRON_INTERVAL) {
+                inputEl.value = MIN_CRON_INTERVAL;
+                errorEl.style.display = 'block';
+                setTimeout(() => { errorEl.style.display = 'none'; }, 4000);
+            } else { 
+                errorEl.style.display = 'none'; 
+            }
+            
+            startCombinedAutoInterval();
+        }
+
+        function startCombinedAutoInterval() {
+            if (combinedAutoInterval) clearInterval(combinedAutoInterval);
+            let inputEl = document.getElementById('combinedAutoMinutes');
+            const ms = (parseInt(inputEl.value) || MIN_CRON_INTERVAL) * 60 * 1000;
+            
+            combinedAutoInterval = setInterval(() => {
+                const group = document.getElementById('groupSelect').value;
+                const isModalOpen = document.getElementById('adDetailsModal').classList.contains('show');
+                
+                if (group && !isModalOpen) {
+                    if (autoUpdateAdIds.size > 0) {
+                        // Nếu có ít nhất 1 Ad được bật tự động sửa giá -> chạy tiến trình sửa (đã bao gồm tải lại list bên trong)
+                        processAutoUpdatePrice(group);
+                    } else {
+                        // Nếu không có Ad nào bật tự động sửa giá -> Chỉ cần tải lại bảng quảng cáo
+                        loadGroupAds();
+                    }
+                }
+            }, ms); 
+        }
+
+        // ============================================
+        // HÀM TÌM CẤU HÌNH GIÁ TỐT NHẤT (BEST OVERLAP + FALLBACK LOWEST PRICE)
+        // ============================================
+        function getBestPriceConfig(candidates, adPaymentsStr) {
+            if (!candidates || candidates.length === 0) return null;
+            if (candidates.length === 1) return candidates[0];
+
+            let adPaysArr = (adPaymentsStr || "").split(',').map(s => s.trim().toLowerCase()).filter(s => s !== "");
+            
+            let bestMatch = null;
+            let maxOverlap = 0;
+
+            for (let cand of candidates) {
+                let candPaysArr = (cand.payments || []).map(s => s.trim().toLowerCase());
+                
+                // Ưu tiên 1: Khớp chính xác 100%
+                let adPaysSorted = [...adPaysArr].sort().join(',');
+                let candPaysSorted = [...candPaysArr].sort().join(',');
+                if (adPaysSorted === candPaysSorted && candPaysSorted !== "") {
+                    return cand; // Khớp 100% là return luôn
+                }
+
+                // Ưu tiên 2: Khớp nhiều nhất (Đếm số lượng PTTT trùng nhau)
+                let overlap = candPaysArr.filter(p => adPaysArr.includes(p)).length;
+                if (overlap > 0 && overlap > maxOverlap) {
+                    maxOverlap = overlap;
+                    bestMatch = cand;
+                }
+            }
+
+            // Nếu có ít nhất 1 điểm trùng khớp
+            if (bestMatch) {
+                return bestMatch;
+            }
+
+            // Nếu KHÔNG có bất kỳ điểm trùng khớp nào (Fallback)
+            // Lấy cấu hình có Giá Mua vào thấp nhất
+            let fallbackMatch = candidates.reduce((minCand, currentCand) => {
+                let minVal = parseFloat(minCand.buy_price_raw || 0);
+                let curVal = parseFloat(currentCand.buy_price_raw || 0);
+                return (curVal < minVal) ? currentCand : minCand;
+            });
+
+            return fallbackMatch;
+        }
+
+        // ============================================
+        // LOGIC AUTO SỬA GIÁ TỪNG AD (UPDATE LÊN BYBIT)
+        // ============================================
+        function toggleAdAutoUpdate(adId, isChecked) {
+            if (isChecked) {
+                autoUpdateAdIds.add(String(adId));
+            } else {
+                autoUpdateAdIds.delete(String(adId));
+            }
+        }
+
+        function processAutoUpdatePrice(group) {
+            if (autoUpdateAdIds.size === 0) {
+                loadGroupAds();
+                return; 
+            }
+
+            const noticeEl = document.getElementById('autoUpdateNotice');
+            const errorLogEl = document.getElementById('autoUpdateErrorLog'); 
+            
+            if (errorLogEl) {
+                errorLogEl.style.display = 'none'; 
+                errorLogEl.innerHTML = '';
+            }
+            
+            noticeEl.style.display = 'inline-block';
+            noticeEl.innerText = '⚡ Đang phân tích lệch giá ngầm...';
+            console.log(`[AutoUpdate] Bắt đầu phân tích quảng cáo nhóm ${group}...`);
+            
+            Promise.all([
+                fetch('/api/prices').then(r => r.json()),
+                fetch(`/api/fetch_group_ads?group=${group}`).then(r => r.json())
+            ]).then(([priceRes, adsRes]) => {
+                if (priceRes.status === 'success' && adsRes.status === 'success') {
+                    const prices = priceRes.data || [];
+                    const ads = adsRes.ads || [];
+                    let adsToUpdate = [];
+
+                    ads.forEach(ad => {
+                        // CHỈ XỬ LÝ NẾU AD LÀ MUA, ONLINE, VÀ ĐƯỢC BẬT AUTO
+                        if (String(ad.side) === "0" && String(ad.status) === "10" && autoUpdateAdIds.has(String(ad.id))) {
+                            let matchedPriceObj = null;
+                            let candidates = prices.filter(p => p.currency === ad.currencyId);
+                            
+                            if (candidates.length > 0) {
+                                matchedPriceObj = getBestPriceConfig(candidates, ad.mapped_payments_str);
+                            }
+                            
+                            if (matchedPriceObj) {
+                                let rawAdPrice = parseFloat(ad.price);
+                                let rawRefPrice = parseFloat(matchedPriceObj.buy_price_raw);
+
+                                if (!isNaN(rawRefPrice) && rawRefPrice > 0 && Math.abs(rawAdPrice - rawRefPrice) > 0.000001) {
+                                    adsToUpdate.push({ ad: ad, newPrice: rawRefPrice }); 
+                                }
+                            }
+                        }
+                    });
+
+                    if (adsToUpdate.length > 0) {
+                        noticeEl.innerText = `⚡ Đang bắn API sửa giá ${adsToUpdate.length} Ads...`;
+                        executeSequentially(adsToUpdate);
+                    } else {
+                        noticeEl.style.display = 'none';
+                        loadGroupAds(); 
+                    }
+                } else {
+                    noticeEl.style.display = 'none';
+                    loadGroupAds();
+                }
+            }).catch(e => {
+                noticeEl.style.display = 'none';
+                loadGroupAds();
+            });
+        }
+
+        async function executeSequentially(adsToUpdate) {
+            let errorMessages = []; 
+            
+            for (let i = 0; i < adsToUpdate.length; i++) {
+                try {
+                    let result = await silentFireApiUpdate(adsToUpdate[i].ad, adsToUpdate[i].newPrice);
+                    if (result && result.success === false) {
+                        errorMessages.push(`[${result.email}] - ${result.error}`);
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 800)); 
+                } catch(e) { }
+            }
+            
+            const errorLogEl = document.getElementById('autoUpdateErrorLog');
+            if (errorMessages.length > 0 && errorLogEl) {
+                let uniqueErrors = [...new Set(errorMessages)];
+                errorLogEl.innerHTML = '❌ ' + uniqueErrors.join('<br>❌ ');
+                errorLogEl.style.display = 'block'; 
+            }
+
+            document.getElementById('autoUpdateNotice').style.display = 'none';
+            loadGroupAds();
+        }
+
+        function silentFireApiUpdate(ad, newPriceRaw) {
+            return new Promise((resolve) => {
+                fetch('/api/get_ad_info', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ itemId: ad.id, email: ad.account_email })
+                })
+                .then(res => res.json())
+                .then(res => {
+                    if (res.ret_code === 0 && res.result) {
+                        const d = res.result;
+                        
+                        let currencyScale = 2;
+                        if (d.symbolInfo && d.symbolInfo.currency && typeof d.symbolInfo.currency.scale !== 'undefined') {
+                            currencyScale = d.symbolInfo.currency.scale;
+                        } else if (String(d.price).includes('.')) {
+                            currencyScale = String(d.price).split('.')[1].length;
+                        }
+                        
+                        let finalNewPriceStr = Number(newPriceRaw).toFixed(currencyScale);
+
+                        const pref = d.tradingPreferenceSet || {};
+                        const pIds = d.paymentTerms && d.paymentTerms.length > 0 ? d.paymentTerms.map(t => String(t.id)) : d.payments.map(String);
+
+                        const payload = {
+                            id: String(d.id),
+                            actionType: "MODIFY",
+                            priceType: "0",
+                            price: finalNewPriceStr,
+                            premium: "",
+                            quantity: String(d.lastQuantity), 
+                            minAmount: String(d.minAmount),
+                            maxAmount: String(d.maxAmount),
+                            paymentPeriod: String(d.paymentPeriod || 15),
+                            paymentIds: pIds,
+                            remark: d.remark || "",
+                            tradingPreferenceSet: {
+                                isKyc: String(safeVal(pref.isKyc, 0)),
+                                isEmail: String(safeVal(pref.isEmail, 0)),
+                                isMobile: String(safeVal(pref.isMobile, 0)),
+                                hasUnPostAd: String(safeVal(pref.hasUnPostAd, 0)),
+                                hasRegisterTime: String(safeVal(pref.hasRegisterTime, 0)),
+                                registerTimeThreshold: String(safeVal(pref.registerTimeThreshold, 0)),
+                                hasOrderFinishNumberDay30: String(safeVal(pref.hasOrderFinishNumberDay30, 0)),
+                                orderFinishNumberDay30: String(safeVal(pref.orderFinishNumberDay30, 0)),
+                                hasCompleteRateDay30: String(safeVal(pref.hasCompleteRateDay30, 0)),
+                                completeRateDay30: String(safeVal(pref.completeRateDay30, 0)),
+                                hasNationalLimit: String(safeVal(pref.hasNationalLimit, 0)),
+                                nationalLimit: pref.nationalLimit || ""
+                            }
+                        };
+
+                        fetch('/api/update_ad_info', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email: ad.account_email, payload: payload })
+                        })
+                        .then(r => r.json())
+                        .then(updateRes => {
+                            if (updateRes.ret_code === 0 || updateRes.retCode === 0) {
+                                resolve({ success: true }); 
+                            } else {
+                                resolve({ success: false, email: ad.account_email, error: updateRes.ret_msg || updateRes.retCode });
+                            }
+                        })
+                        .catch(e => {
+                            resolve({ success: false, email: ad.account_email, error: "Lỗi mạng khi lưu cấu hình lên Bybit" });
+                        });
+                    } else {
+                        resolve({ success: false, email: ad.account_email, error: res.ret_msg || "Không lấy được chi tiết gốc của Ads" }); 
+                    }
+                }).catch(e => {
+                    resolve({ success: false, email: ad.account_email, error: "Lỗi mạng khi gọi dữ liệu Ads từ Bybit" });
+                });
+            });
+        }
+
+        // ============================================
+        // CÁC HÀM GIAO DIỆN & CŨ
+        // ============================================
+        function fetchGroups() {
+            fetch('/api/get_bb_sp_groups').then(r => r.json()).then(data => {
+                if(data.status === 'success') {
+                    const el = document.getElementById('lastSyncTime');
+                    const sel = document.getElementById('groupSelect');
+                    const cur = sel.value; 
+                    
+                    // Kiểm tra và gán class màu nếu chứa từ khóa lỗi / chưa đồng bộ
+                    if (data.last_sync.includes("Chưa") || data.last_sync.includes("Lỗi")) {
+                        el.className = "badge bg-danger text-white border shadow-sm px-2 py-1 me-2";
+                    } else {
+                        el.className = "badge bg-light text-success border border-success shadow-sm px-2 py-1 me-2";
+                    }
+                    el.innerText = data.last_sync;
+
+                    if (data.last_sync.includes("Chưa") || data.last_sync.includes("Đang lấy")) return; 
+
+                    // Đọc danh sách nhóm được phép từ Python truyền xuống
+                    let allowedGroups = [];
+                    try {
+                        let raw = '{{ allowed_groups_json|safe }}';
+                        if(raw && raw !== '') allowedGroups = JSON.parse(raw);
+                    } catch(e) {}
+
+                    if (data.groups && !isDataLoaded) {
+                        sel.innerHTML = '<option value="">-- Chọn nhóm --</option>';
+                        
+                        if (allowedGroups && allowedGroups.length > 0) {
+                            // CHỈ HIỆN NHỮNG NHÓM ĐƯỢC PHÂN QUYỀN
+                            allowedGroups.forEach(ag => {
+                                if (data.groups.includes(ag)) {
+                                    sel.innerHTML += `<option value="${ag}">${ag.toUpperCase()}</option>`;
+                                }
+                            });
+                            
+                            // Nếu chỉ có 1 nhóm -> Tự động chọn & Khóa luôn nút
+                            if (allowedGroups.length === 1 && data.groups.includes(allowedGroups[0])) {
+                                sel.value = allowedGroups[0];
+                                sel.disabled = true; // Khóa mờ dropdown
+                                loadGroupAds();      // Tự động load dữ liệu
+                            }
+                        } else {
+                            // NẾU LÀ ADMIN VÀO TRỰC TIẾP IP GỐC -> Hiện tất cả
+                            data.groups.forEach(g => sel.innerHTML += `<option value="${g}">${g.toUpperCase()}</option>`);
+                            if (cur) sel.value = cur;
+                        }
+                        
+                        isDataLoaded = true; 
+                    }
+                }
+            });
+        }
+
+        function forceSyncAccounts() {
+            const statusMsg = document.getElementById('syncStatusMsg');
+            document.getElementById('btnForceSync').style.display = 'none'; 
+            statusMsg.style.display = 'inline';
+            statusMsg.className = 'ms-2 fw-bold text-warning';
+            statusMsg.innerText = '⏳ Đang ép tải lại...';
+
+            fetch('/api/force_sync_accounts').then(r => r.json()).then(data => {
+                isDataLoaded = false; 
+                fetchGroups(); 
+                statusMsg.className = 'ms-2 fw-bold text-success';
+                statusMsg.innerText = '✅ Cập nhật xong!';
+                setTimeout(() => { statusMsg.style.display = 'none'; document.getElementById('btnForceSync').style.display = 'inline'; }, 3000);
+            });
+        }
+
+        function loadGroupAds() {
+            const group = document.getElementById('groupSelect').value;
+            if(!group) {
+                document.getElementById('adsBody').innerHTML = '<tr><td colspan="10" class="text-center py-5 text-muted">Vui lòng chọn một nhóm để xem dữ liệu.</td></tr>';
+                return;
+            }
+
+            const btn = document.getElementById('btnReload');
+            const table = document.getElementById('adsTable');
+            
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Đang tải...';
+            btn.disabled = true;
+            table.classList.add('table-updating');
+
+            fetch('/api/prices')
+            .then(res => res.json())
+            .then(priceData => {
+                if(priceData.status === 'success') currentPricesData = priceData.data || [];
+                return fetch(`/api/fetch_group_ads?group=${group}`);
+            })
+            .then(response => response.json())
+            .then(data => {
+                if(data.status === 'success') {
+                    document.getElementById('currentGroupName').innerText = group.toUpperCase();
+                    document.getElementById('accountListContainer').style.display = 'block';
+                    document.getElementById('accountEmailsList').innerHTML = data.total_accounts > 0 ? data.account_emails.map(e => `<span class="badge bg-light text-dark border me-2 mb-2 px-3 py-2 fs-6 shadow-sm"><i class="text-muted">✉️</i> ${e}</span>`).join('') : '<i class="text-danger">Không có tài khoản nào có API Key.</i>';
+                    
+                    currentAdsList = data.ads || [];
+                    renderAds(); 
+
+                    const now = new Date();
+                    const hh = String(now.getHours()).padStart(2, '0');
+                    const mm = String(now.getMinutes()).padStart(2, '0');
+                    const ss = String(now.getSeconds()).padStart(2, '0');
+                    document.getElementById('adsLastUpdateTime').innerText = `${hh}:${mm}:${ss}`;
+                } else {
+                    document.getElementById('adsBody').innerHTML = `<tr><td colspan="10" class="text-center py-5 text-danger fw-bold">Lỗi: ${data.message}</td></tr>`;
+                }
+            })
+            .catch(err => {
+                document.getElementById('adsBody').innerHTML = `<tr><td colspan="10" class="text-center py-5 text-danger fw-bold">Lỗi kết nối máy chủ!</td></tr>`;
+            })
+            .finally(() => { 
+                btn.innerHTML = '🔄 TẢI LẠI';
+                btn.disabled = false;
+                table.classList.remove('table-updating');
+            });
+        }
+
+        function quickUpdatePrice(itemId, email, newPriceRaw, btnElement) {
+            const originalHtml = btnElement.innerHTML;
+            btnElement.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+            btnElement.disabled = true;
+
+            fetch('/api/get_ad_info', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ itemId: itemId, email: email })
+            })
+            .then(res => res.json())
+            .then(res => {
+                if (res.ret_code === 0 && res.result) {
+                    const d = res.result;
+                    
+                    let currencyScale = 2; 
+                    if (d.symbolInfo && d.symbolInfo.currency && typeof d.symbolInfo.currency.scale !== 'undefined') {
+                        currencyScale = d.symbolInfo.currency.scale;
+                    } else if (String(d.price).includes('.')) {
+                        currencyScale = String(d.price).split('.')[1].length;
+                    }
+                    
+                    let finalNewPriceStr = Number(newPriceRaw).toFixed(currencyScale);
+
+                    const pref = d.tradingPreferenceSet || {};
+                    const pIds = d.paymentTerms && d.paymentTerms.length > 0 ? d.paymentTerms.map(t => String(t.id)) : d.payments.map(String);
+
+                    const payload = {
+                        id: String(d.id),
+                        actionType: "MODIFY",
+                        priceType: "0",
+                        price: finalNewPriceStr,
+                        premium: "",
+                        quantity: String(d.lastQuantity), 
+                        minAmount: String(d.minAmount),
+                        maxAmount: String(d.maxAmount),
+                        paymentPeriod: String(d.paymentPeriod || 15),
+                        paymentIds: pIds,
+                        remark: d.remark || "",
+                        tradingPreferenceSet: {
+                            isKyc: String(safeVal(pref.isKyc, 0)),
+                            isEmail: String(safeVal(pref.isEmail, 0)),
+                            isMobile: String(safeVal(pref.isMobile, 0)),
+                            hasUnPostAd: String(safeVal(pref.hasUnPostAd, 0)),
+                            hasRegisterTime: String(safeVal(pref.hasRegisterTime, 0)),
+                            registerTimeThreshold: String(safeVal(pref.registerTimeThreshold, 0)),
+                            hasOrderFinishNumberDay30: String(safeVal(pref.hasOrderFinishNumberDay30, 0)),
+                            orderFinishNumberDay30: String(safeVal(pref.orderFinishNumberDay30, 0)),
+                            hasCompleteRateDay30: String(safeVal(pref.hasCompleteRateDay30, 0)),
+                            completeRateDay30: String(safeVal(pref.completeRateDay30, 0)),
+                            hasNationalLimit: String(safeVal(pref.hasNationalLimit, 0)),
+                            nationalLimit: pref.nationalLimit || ""
+                        }
+                    };
+
+                    return fetch('/api/update_ad_info', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: email, payload: payload })
+                    });
+                } else {
+                    throw new Error(res.ret_msg || "Không lấy được chi tiết gốc.");
+                }
+            })
+            .then(r => r.json())
+            .then(res => {
+                if(res.ret_code === 0) {
+                    btnElement.innerHTML = '✅ Xong';
+                    btnElement.classList.replace('btn-warning', 'btn-success');
+                    btnElement.classList.replace('text-dark', 'text-white');
+                    setTimeout(() => loadGroupAds(), 1500); 
+                } else {
+                    throw new Error(res.ret_msg || "Lỗi cập nhật từ Bybit.");
+                }
+            })
+            .catch(err => {
+                alert("❌ Lỗi: " + err.message);
+                btnElement.innerHTML = originalHtml;
+                btnElement.disabled = false;
+            });
+        }
+
+        function renderAds() {
+            const tbody = document.getElementById('adsBody');
+            const filterVal = document.getElementById('statusFilter').value;
+            tbody.innerHTML = '';
+
+            let filteredAds = filterVal === 'all' ? currentAdsList : currentAdsList.filter(ad => String(ad.status) === filterVal);
+
+            if (filteredAds.length > 0) {
+                filteredAds.forEach(ad => {
+                    const isBuy = String(ad.side) === "0";
+                    const sideHtml = isBuy ? '<span class="badge-buy">Mua (Buy)</span>' : '<span class="badge-sell">Bán (Sell)</span>';
+                    const statusHtml = String(ad.status) === "10" ? '<span class="badge badge-online">Online</span>' : '<span class="badge badge-offline">Offline</span>';
+                    const priceFormatted = formatExact(ad.price);
+                    
+                    let refPriceHtml = `<span class="text-muted">-</span>`;
+                    if (isBuy) {
+                        let matchedPrice = null;
+                        let candidates = currentPricesData.filter(p => p.currency === ad.currencyId);
+                        
+                        if (candidates.length > 0) {
+                            matchedPrice = getBestPriceConfig(candidates, ad.mapped_payments_str);
+                        }
+                        
+                        if (matchedPrice) {
+                            refPriceHtml = `
+                                <div class="text-primary fw-bold fs-5">${matchedPrice.buy_price}</div>
+                                <button class="btn btn-sm btn-warning text-dark fw-bold px-2 py-0 mt-1 shadow-sm text-nowrap" style="font-size:0.75rem;" onclick="quickUpdatePrice('${ad.id}', '${ad.account_email}', '${matchedPrice.buy_price_raw}', this)">Cập nhật nhanh</button>
+                            `;
+                        }
+                    }
+
+                    // HTML nút bật tắt Auto Update cho riêng Ad này
+                    let autoUpdateHtml = '';
+                    if (isBuy && String(ad.status) === "10") {
+                        const isChecked = autoUpdateAdIds.has(String(ad.id)) ? 'checked' : '';
+                        autoUpdateHtml = `
+                            <div class="form-check form-switch mt-2 mb-0 d-flex justify-content-center align-items-center switch-auto-ad" title="Bật để tự động sửa giá cho quảng cáo này mỗi khi hệ thống tự quét">
+                                <input class="form-check-input me-2 shadow-sm" type="checkbox" id="auto_${ad.id}" onchange="toggleAdAutoUpdate('${ad.id}', this.checked)" ${isChecked}>
+                                <label class="form-check-label text-danger fw-bold user-select-none" style="font-size:0.75rem;" for="auto_${ad.id}">Auto sửa giá</label>
+                            </div>
+                        `;
+                    }
+
+                    tbody.innerHTML += `
+                        <tr>
+                            <td class="text-start text-nowrap align-middle"><strong>${ad.account_email}</strong></td>
+                            <td class="text-nowrap align-middle">${sideHtml}</td>
+                            <td class="text-nowrap align-middle"><strong>${ad.currencyId}</strong></td>
+                            <td class="bg-light text-nowrap align-middle">${refPriceHtml}</td>
+                            <td class="${isBuy?'text-success':'text-danger'} fw-bold fs-5 align-middle text-nowrap">${priceFormatted}</td>
+                            <td class="align-middle text-nowrap">${formatExact(ad.lastQuantity)} ${ad.tokenId}</td>
+                            <td class="align-middle text-nowrap">${formatExact(ad.minAmount)} - ${formatExact(ad.maxAmount)}</td>
+                            <td class="text-start fw-bold text-primary align-middle">${ad.mapped_payments_str}</td>
+                            <td class="align-middle text-nowrap">${statusHtml}</td>
+                            <td class="align-middle text-nowrap">
+                                <button class="btn btn-sm btn-info text-white fw-bold shadow-sm w-100" onclick="viewAdDetails('${ad.id}', '${ad.account_email}')">Xem / Sửa</button>
+                                ${autoUpdateHtml}
+                            </td>
+                        </tr>
+                    `;
+                });
+            } else {
+                tbody.innerHTML = `<tr><td colspan="10" class="text-center py-5 text-muted fw-bold">Không có quảng cáo nào phù hợp.</td></tr>`;
+            }
+        }
+
+        function formatExact(val) {
+            if (val === null || val === undefined || val === '') return '0';
+            let parts = val.toString().split(".");
+            parts[0] = parseInt(parts[0]).toLocaleString('en-US'); 
+            return parts.length > 1 ? parts.join(".") : parts[0];
+        }
+
+        function safeVal(val, defaultVal = '-') { return (val === null || val === undefined || val === '') ? defaultVal : val; }
+        function formatDateTime(ts) { return (!ts || ts === "0") ? "-" : new Date(parseInt(ts)).toLocaleString('vi-VN'); }
+
+        function checkDifferences() {
+            if(!activeAdInfo) return;
+            if(document.getElementById('match_payment_icon')) {
+                let origPayIds = (activeAdInfo.currentPaymentIdsStr || "").split(',').map(s=>s.trim()).filter(s=>s!=="").sort().join(',');
+                let currPayIds = document.getElementById('upd_paymentIds').value.split(',').map(s=>s.trim()).filter(s=>s!=="").sort().join(',');
+                let origPeriod = safeVal(activeAdInfo.paymentPeriod, 15).toString();
+                let currPeriod = document.getElementById('upd_paymentPeriod').value.toString();
+                if(origPayIds === currPayIds && origPeriod === currPeriod) document.getElementById('match_payment_icon').innerHTML = '<span class="fs-4">✅</span>';
+                else document.getElementById('match_payment_icon').innerHTML = '<span class="fs-4">❌</span>';
+            }
+            if(document.getElementById('match_remark_icon')) {
+                let origRemark = activeAdInfo.remark || "";
+                let currRemark = document.getElementById('upd_remark').value || "";
+                if(origRemark === currRemark) document.getElementById('match_remark_icon').innerHTML = '<span class="fs-4">✅</span>';
+                else document.getElementById('match_remark_icon').innerHTML = '<span class="fs-4">❌</span>';
+            }
+            if(document.getElementById('match_prefs_icon')) {
+                let p = activeAdInfo.tradingPreferenceSet || {};
+                let origPrefs = [
+                    safeVal(p.isKyc, 0).toString(), safeVal(p.isEmail, 0).toString(), safeVal(p.isMobile, 0).toString(),
+                    safeVal(p.hasUnPostAd, 0).toString(), safeVal(p.hasRegisterTime, 0).toString(), safeVal(p.registerTimeThreshold, 0).toString(),
+                    safeVal(p.hasOrderFinishNumberDay30, 0).toString(), safeVal(p.orderFinishNumberDay30, 0).toString(),
+                    safeVal(p.hasCompleteRateDay30, 0).toString(), safeVal(p.completeRateDay30, 0).toString()
+                ].join('|');
+                let currPrefs = [
+                    document.getElementById('pref_isKyc').value, document.getElementById('pref_isEmail').value, document.getElementById('pref_isMobile').value,
+                    document.getElementById('pref_hasUnPostAd').value, document.getElementById('pref_hasRegisterTime').value, document.getElementById('pref_registerTimeThreshold').value,
+                    document.getElementById('pref_hasOrderFinish').value, document.getElementById('pref_orderFinishNumber').value,
+                    document.getElementById('pref_hasCompleteRate').value, document.getElementById('pref_completeRate').value
+                ].join('|');
+                if (origPrefs === currPrefs) document.getElementById('match_prefs_icon').innerHTML = '<span class="fs-4">✅</span>';
+                else document.getElementById('match_prefs_icon').innerHTML = '<span class="fs-4">❌</span>';
+            }
+        }
+
+        function viewAdDetails(itemId, email) {
+            const myModal = new bootstrap.Modal(document.getElementById('adDetailsModal'));
+            document.getElementById('md-ad-id').innerText = itemId;
+            
+            document.getElementById('btnSubmitUpdate').style.display = 'none';
+            document.getElementById('updateMsg').style.display = 'none';
+            
+            const body = document.getElementById('md-body-content');
+            body.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary" style="width:3rem; height:3rem;"></div><div class="mt-3 fw-bold text-muted">Đang kéo Full dữ liệu từ Bybit...</div></div>';
+            myModal.show();
+
+            fetch('/api/get_ad_info', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ itemId: itemId, email: email })
+            })
+            .then(res => res.json())
+            .then(res => {
+                if (res.ret_code === 0 && res.result) {
+                    const d = res.result;
+                    activeAdInfo = { email: email, ...d }; 
+                    const pref = d.tradingPreferenceSet || {};
+                    const isOnline = d.status === 10 ? '<span class="badge bg-success fs-6">Online (10)</span>' : '<span class="badge bg-secondary fs-6">Offline / Completed</span>';
+                    const sideTxt = d.side === 0 ? '<span class="text-success fw-bold">Mua vào (Buy - 0)</span>' : '<span class="text-danger fw-bold">Bán ra (Sell - 1)</span>';
+                    
+                    let refPriceVal = d.price; 
+                    let cachedAd = currentAdsList.find(a => a.id === String(itemId));
+                    if (cachedAd && cachedAd.side === 0) {
+                        let candidates = currentPricesData.filter(p => p.currency === d.currencyId);
+                        if (candidates.length > 0) {
+                            let matchedPrice = getBestPriceConfig(candidates, cachedAd.mapped_payments_str);
+                            if (matchedPrice) refPriceVal = matchedPrice.buy_price_raw;
+                        }
+                    }
+                    
+                    let currencyScale = 2;
+                    if (d.symbolInfo && d.symbolInfo.currency && typeof d.symbolInfo.currency.scale !== 'undefined') {
+                        currencyScale = d.symbolInfo.currency.scale;
+                    } else if (String(d.price).includes('.')) {
+                        currencyScale = String(d.price).split('.')[1].length;
+                    }
+                    refPriceVal = Number(refPriceVal).toFixed(currencyScale);
+
+                    const currentPaymentIds = d.paymentTerms && d.paymentTerms.length > 0 ? d.paymentTerms.map(t => t.id).join(', ') : d.payments.join(', ');
+                    activeAdInfo.currentPaymentIdsStr = currentPaymentIds; 
+                    
+                    let paymentHintHtml = '';
+                    if (d.paymentTerms && d.paymentTerms.length > 0) {
+                        paymentHintHtml = d.paymentTerms.map(t => `<span class="badge bg-light text-dark border me-1 mt-1">ID: ${t.id} - Mã PTTT: <span class="text-primary">${t.paymentType}</span></span>`).join('');
+                    } else if (d.payments && d.payments.length > 0) {
+                        paymentHintHtml = d.payments.map(p => `<span class="badge bg-light text-dark border me-1 mt-1">Mã PTTT: <span class="text-primary">${p}</span></span>`).join('');
+                    }
+
+                    let finalHtml = `<div class="container-fluid p-0">`;
+
+                    finalHtml += `
+                    <div class="row align-items-stretch mb-3">
+                        <div class="col-lg-6">
+                            <div class="detail-box h-100 mb-0 border-primary border-opacity-50">
+                                <h6 class="text-primary">🆔 Thông tin cơ bản & Định danh</h6>
+                                <div class="row">
+                                    <div class="col-md-6 info-row"><span class="info-label">Email quản lý:</span> <span class="info-val text-primary">${email}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Trạng thái:</span> ${isOnline}</div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Ad ID:</span> <span class="info-val">${safeVal(d.id)}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Item Type:</span> <span class="info-val">${safeVal(d.itemType)}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Ngày tạo:</span> <span class="info-val">${formatDateTime(d.createDate)}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Lần cập nhật:</span> <span class="info-val">${formatDateTime(d.updateDate)}</span></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="detail-box h-100 mb-0 border-primary border-opacity-50 bg-white">
+                                <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">🛠️ FORM YÊU CẦU CẬP NHẬT (GỌI API)</h5>
+                                <form id="formUpdateAd">
+                                    <div class="mb-3">
+                                        <label class="form-label">Loại thao tác (actionType) <span class="text-danger">*</span></label>
+                                        <select class="form-select border-primary fw-bold text-primary" id="upd_actionType">
+                                            <option value="MODIFY" selected>MODIFY (Lưu cấu hình mới)</option>
+                                            <option value="ACTIVE">ACTIVE (Mở lại Ads lên Online)</option>
+                                        </select>
+                                        <div class="form-text text-muted mt-2">API Key sẽ được đối chiếu tự động từ Email: <b>${email}</b></div>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>`;
+
+                    finalHtml += `
+                    <div class="row align-items-stretch mb-3">
+                        <div class="col-lg-6">
+                            <div class="detail-box h-100 mb-0 border-success border-opacity-50">
+                                <h6 class="text-success">💰 Thông số Giá & Khối lượng</h6>
+                                <div class="row">
+                                    <div class="col-md-6 info-row"><span class="info-label">Hướng lệnh (Side):</span> ${sideTxt}</div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Giá niêm yết:</span> <span class="info-val fs-5 ${d.side===0?'text-success':'text-danger'}">${formatExact(d.price)}</span></div>
+                                    <div class="col-12 mt-2 mb-2"><hr class="m-0"></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Tổng khối lượng:</span> <span class="info-val">${formatExact(d.quantity)} ${d.tokenId}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Khả dụng:</span> <span class="info-val text-primary">${formatExact(d.lastQuantity)} ${d.tokenId}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Đang đóng băng:</span> <span class="info-val text-warning">${formatExact(d.frozenQuantity)} ${d.tokenId}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Đã khớp:</span> <span class="info-val text-success">${formatExact(d.executedQuantity)} ${d.tokenId}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Giới hạn Min:</span> <span class="info-val">${formatExact(d.minAmount)} ${d.currencyId}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Giới hạn Max:</span> <span class="info-val">${formatExact(d.maxAmount)} ${d.currencyId}</span></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="detail-box h-100 mb-0 border-success border-opacity-50 bg-white">
+                                <h6 class="text-success">💰 Cập nhật Giá & Khối lượng</h6>
+                                <div class="row g-3">
+                                    <div class="col-md-12">
+                                        <label class="form-label">Giá đặt (price) <span class="text-danger">*</span></label>
+                                        <input type="number" step="any" class="form-control text-primary fw-bold fs-5" id="upd_price" value="${refPriceVal}">
+                                        <small class="text-success mt-1 d-block"><i>(Đã tự động lấy theo Giá tham khảo hiện tại)</i></small>
+                                    </div>
+                                    <div class="col-md-12">
+                                        <label class="form-label">Số lượng (Qty) <span class="text-danger">*</span></label>
+                                        <input type="number" step="any" class="form-control text-primary fw-bold" id="upd_quantity" value="${d.lastQuantity}">
+                                        <small class="text-success mt-1 d-block"><i>(Đã tự động lấy bằng số dư Khả dụng)</i></small>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Giới hạn Min <span class="text-danger">*</span></label>
+                                        <input type="number" step="any" class="form-control" id="upd_minAmount" value="${d.minAmount}">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Giới hạn Max <span class="text-danger">*</span></label>
+                                        <input type="number" step="any" class="form-control" id="upd_maxAmount" value="${d.maxAmount}">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+
+                    finalHtml += `
+                    <div class="row align-items-stretch mb-3">
+                        <div class="col-lg-6">
+                            <div class="detail-box h-100 mb-0 border-info border-opacity-50">
+                                <h6 class="text-info text-dark">🏦 Cấu hình Thanh toán</h6>
+                                <div class="row mb-3">
+                                    <div class="col-md-12 info-row"><span class="info-label">Payment IDs (Gốc):</span> <span class="info-val text-success fw-bold">[${currentPaymentIds}]</span></div>
+                                    <div class="col-md-12 info-row"><span class="info-label">Cửa sổ TT (Period):</span> <span class="info-val text-danger fw-bold">${safeVal(d.paymentPeriod)} phút</span></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6 position-relative">
+                            <div class="detail-box h-100 mb-0 border-info border-opacity-50 bg-white position-relative">
+                                <!-- Nút Checkmark nổi ở giữa rãnh -->
+                                <div class="position-absolute top-50 start-0 translate-middle bg-white rounded-circle shadow p-1 border" style="z-index: 10;" id="match_payment_icon">
+                                    <span class="fs-4">✅</span>
+                                </div>
+                                <h6 class="text-info text-dark ps-2">🏦 Cập nhật Thanh toán</h6>
+                                <div class="row g-3 ps-2">
+                                    <div class="col-md-8">
+                                        <label class="form-label">Payment Ids <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control text-success fw-bold" id="upd_paymentIds" value="${currentPaymentIds}" oninput="checkDifferences()">
+                                        <div class="mt-1">${paymentHintHtml}</div>
+                                        <small class="text-muted d-block mt-1" style="font-size:0.75rem;">Phân tách bằng dấu phẩy. Tối đa 5 IDs.</small>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Period (Phút) <span class="text-danger">*</span></label>
+                                        <input type="number" class="form-control text-danger fw-bold" id="upd_paymentPeriod" value="${safeVal(d.paymentPeriod, 15)}" oninput="checkDifferences()">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+
+                    finalHtml += `
+                    <div class="row align-items-stretch mb-3">
+                        <div class="col-lg-6">
+                            <div class="detail-box h-100 mb-0 border-warning border-opacity-75">
+                                <h6 class="text-warning text-dark">⚙️ Lọc Người Dùng (Trading Prefs)</h6>
+                                <div class="row">
+                                    <div class="col-md-6 info-row"><span class="info-label">Bắt buộc KYC:</span> <span class="info-val">${pref.isKyc === 1 ? 'Bật (1)' : 'Tắt (0)'}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Bắt buộc Email:</span> <span class="info-val">${pref.isEmail === 1 ? 'Bật (1)' : 'Tắt (0)'}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Bắt buộc Mobile:</span> <span class="info-val">${pref.isMobile === 1 ? 'Bật (1)' : 'Tắt (0)'}</span></div>
+                                    <div class="col-md-6 info-row"><span class="info-label">Y/c Đã đăng Ads:</span> <span class="info-val">${pref.hasUnPostAd === 1 ? 'Bật (1)' : 'Tắt (0)'}</span></div>
+                                    <div class="col-12 mt-2 mb-2"><hr class="m-0"></div>
+                                    <div class="col-md-12 info-row"><span class="info-label">Đăng ký:</span> <span class="info-val">${pref.hasRegisterTime === 1 ? `≥ ${pref.registerTimeThreshold} ngày` : 'Tắt'}</span></div>
+                                    <div class="col-md-12 info-row"><span class="info-label">Lệnh 30 Ngày:</span> <span class="info-val">${pref.hasOrderFinishNumberDay30 === 1 ? `≥ ${pref.orderFinishNumberDay30} lệnh` : 'Tắt'}</span></div>
+                                    <div class="col-md-12 info-row"><span class="info-label">Tỉ lệ HT 30 Ngày:</span> <span class="info-val">${pref.hasCompleteRateDay30 === 1 ? `≥ ${pref.completeRateDay30}%` : 'Tắt'}</span></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6 position-relative">
+                            <div class="detail-box h-100 mb-0 border-warning border-opacity-75 bg-white position-relative">
+                                <!-- Nút Checkmark nổi ở giữa rãnh -->
+                                <div class="position-absolute top-50 start-0 translate-middle bg-white rounded-circle shadow p-1 border" style="z-index: 10;" id="match_prefs_icon">
+                                    <span class="fs-4">✅</span>
+                                </div>
+                                <h6 class="text-warning text-dark ps-2">⚙️ Cập nhật Lọc Người Dùng</h6>
+                                <div class="row g-2 ps-2">
+                                    <div class="col-md-3">
+                                        <label class="form-label mb-1">isKyc</label>
+                                        <select class="form-select form-select-sm" id="pref_isKyc" onchange="checkDifferences()"><option value="1" ${pref.isKyc===1?'selected':''}>1-Có</option><option value="0" ${pref.isKyc===0?'selected':''}>0-Không</option></select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label mb-1">isEmail</label>
+                                        <select class="form-select form-select-sm" id="pref_isEmail" onchange="checkDifferences()"><option value="1" ${pref.isEmail===1?'selected':''}>1-Có</option><option value="0" ${pref.isEmail===0?'selected':''}>0-Không</option></select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label mb-1">isMobile</label>
+                                        <select class="form-select form-select-sm" id="pref_isMobile" onchange="checkDifferences()"><option value="1" ${pref.isMobile===1?'selected':''}>1-Có</option><option value="0" ${pref.isMobile===0?'selected':''}>0-Không</option></select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label mb-1">hasUnPostAd</label>
+                                        <select class="form-select form-select-sm" id="pref_hasUnPostAd" onchange="checkDifferences()"><option value="1" ${pref.hasUnPostAd===1?'selected':''}>1-Có</option><option value="0" ${pref.hasUnPostAd===0?'selected':''}>0-Không</option></select>
+                                    </div>
+                                    
+                                    <div class="col-md-6 mt-3">
+                                        <label class="form-label mb-1">hasRegisterTime</label>
+                                        <select class="form-select form-select-sm" id="pref_hasRegisterTime" onchange="checkDifferences()"><option value="1" ${pref.hasRegisterTime===1?'selected':''}>1-Có</option><option value="0" ${pref.hasRegisterTime===0?'selected':''}>0-Không</option></select>
+                                    </div>
+                                    <div class="col-md-6 mt-3">
+                                        <label class="form-label mb-1">Thời gian ĐK (Ngày)</label>
+                                        <input type="number" class="form-control form-control-sm" id="pref_registerTimeThreshold" value="${pref.registerTimeThreshold||0}" oninput="checkDifferences()">
+                                    </div>
+                                    <div class="col-md-6 mt-2">
+                                        <label class="form-label mb-1">hasOrderFinishDay30</label>
+                                        <select class="form-select form-select-sm" id="pref_hasOrderFinish" onchange="checkDifferences()"><option value="1" ${pref.hasOrderFinishNumberDay30===1?'selected':''}>1-Có</option><option value="0" ${pref.hasOrderFinishNumberDay30===0?'selected':''}>0-Không</option></select>
+                                    </div>
+                                    <div class="col-md-6 mt-2">
+                                        <label class="form-label mb-1">Số Lệnh (OrderNum)</label>
+                                        <input type="number" class="form-control form-control-sm" id="pref_orderFinishNumber" value="${pref.orderFinishNumberDay30||0}" oninput="checkDifferences()">
+                                    </div>
+                                    <div class="col-md-6 mt-2">
+                                        <label class="form-label mb-1">hasCompleteRate</label>
+                                        <select class="form-select form-select-sm" id="pref_hasCompleteRate" onchange="checkDifferences()"><option value="1" ${pref.hasCompleteRateDay30===1?'selected':''}>1-Có</option><option value="0" ${pref.hasCompleteRateDay30===0?'selected':''}>0-Không</option></select>
+                                    </div>
+                                    <div class="col-md-6 mt-2">
+                                        <label class="form-label mb-1">Tỉ lệ HT 30 Ngày (%)</label>
+                                        <input type="number" class="form-control form-control-sm" id="pref_completeRate" value="${pref.completeRateDay30||0}" oninput="checkDifferences()">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+
+                    finalHtml += `
+                    <div class="row align-items-stretch mb-0">
+                        <div class="col-lg-6">
+                            <div class="detail-box h-100 mb-0 border-secondary border-opacity-50">
+                                <h6 class="text-secondary text-dark">📝 Ghi chú (Remark)</h6>
+                                <div class="bg-light p-3 rounded border text-muted" style="min-height: 80px; font-size: 0.9rem; white-space: pre-wrap;">${safeVal(d.remark, '(Không có ghi chú)')}</div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6 position-relative">
+                            <div class="detail-box h-100 mb-0 border-secondary border-opacity-50 bg-white position-relative">
+                                <!-- Nút Checkmark nổi ở giữa rãnh -->
+                                <div class="position-absolute top-50 start-0 translate-middle bg-white rounded-circle shadow p-1 border" style="z-index: 10;" id="match_remark_icon">
+                                    <span class="fs-4">✅</span>
+                                </div>
+                                <h6 class="text-secondary text-dark ps-2">📝 Cập nhật Ghi chú</h6>
+                                <div class="ps-2">
+                                    <textarea class="form-control" id="upd_remark" rows="3" oninput="checkDifferences()">${d.remark||''}</textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+
+                    finalHtml += `</div>`;
+                    body.innerHTML = finalHtml;
+                    
+                    document.getElementById('btnSubmitUpdate').style.display = 'inline-block';
+
+                } else {
+                    body.innerHTML = `<div class="text-center py-5 text-danger fw-bold">❌ Không tải được thông tin quảng cáo: ${res.ret_msg}</div>`;
+                }
+            })
+            .catch(err => {
+                body.innerHTML = `<div class="text-center py-5 text-danger fw-bold">❌ Lỗi kết nối mạng: ${err}</div>`;
+            });
+        }
+
+        function submitAdUpdate() {
+            if (!activeAdInfo || !activeAdInfo.id) return;
+            
+            const btn = document.getElementById('btnSubmitUpdate');
+            const msgEl = document.getElementById('updateMsg');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Đang lưu...';
+            btn.disabled = true;
+            msgEl.style.display = 'none';
+
+            let rawPayIds = document.getElementById('upd_paymentIds').value;
+            let payArr = rawPayIds.split(',').map(s => s.trim()).filter(s => s !== "");
+            if(payArr.length === 0) { payArr = ["-1"]; }
+
+            const payload = {
+                id: String(activeAdInfo.id),
+                actionType: document.getElementById('upd_actionType').value,
+                priceType: "0", 
+                premium: "",
+                price: document.getElementById('upd_price').value,
+                minAmount: document.getElementById('upd_minAmount').value,
+                maxAmount: document.getElementById('upd_maxAmount').value,
+                remark: document.getElementById('upd_remark').value,
+                paymentPeriod: document.getElementById('upd_paymentPeriod').value,
+                quantity: document.getElementById('upd_quantity').value,
+                paymentIds: payArr,
+                tradingPreferenceSet: {
+                    isKyc: document.getElementById('pref_isKyc').value,
+                    isEmail: document.getElementById('pref_isEmail').value,
+                    isMobile: document.getElementById('pref_isMobile').value,
+                    hasUnPostAd: document.getElementById('pref_hasUnPostAd').value,
+                    hasRegisterTime: document.getElementById('pref_hasRegisterTime').value,
+                    registerTimeThreshold: document.getElementById('pref_registerTimeThreshold').value,
+                    hasOrderFinishNumberDay30: document.getElementById('pref_hasOrderFinish').value,
+                    orderFinishNumberDay30: document.getElementById('pref_orderFinishNumber').value,
+                    hasCompleteRateDay30: document.getElementById('pref_hasCompleteRate').value,
+                    completeRateDay30: document.getElementById('pref_completeRate').value,
+                    hasNationalLimit: String(safeVal(activeAdInfo.tradingPreferenceSet?.hasNationalLimit, 0)),
+                    nationalLimit: activeAdInfo.tradingPreferenceSet?.nationalLimit || ""
+                }
+            };
+
+            fetch('/api/update_ad_info', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    email: activeAdInfo.email,
+                    payload: payload
+                })
+            })
+            .then(res => res.json())
+            .then(res => {
+                if (res.ret_code === 0 || res.retCode === 0) {
+                    msgEl.innerText = "✅ Cập nhật thành công lên Bybit!";
+                    msgEl.className = "me-auto fw-bold text-success fs-6";
+                    msgEl.style.display = 'inline';
+                    setTimeout(() => {
+                        bootstrap.Modal.getInstance(document.getElementById('adDetailsModal')).hide();
+                        loadGroupAds(); 
+                    }, 1500);
+                } else {
+                    msgEl.innerText = "❌ Lỗi từ Bybit: " + (res.ret_msg || res.retCode);
+                    msgEl.className = "me-auto fw-bold text-danger fs-6";
+                    msgEl.style.display = 'inline';
+                }
+            })
+            .catch(err => {
+                msgEl.innerText = "❌ Lỗi mạng: " + err.message;
+                msgEl.className = "me-auto fw-bold text-danger fs-6";
+                msgEl.style.display = 'inline';
+            })
+            .finally(() => {
+                btn.innerHTML = '💾 Lưu Cập Nhật Ngay';
+                btn.disabled = false;
+            });
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Đơn Pending - Bybit P2P Bot</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .table th { background-color: #f1f3f5; text-transform: uppercase; font-size: 0.85rem; }
+        .acc-badge { display: inline-block; margin: 2px; padding: 5px 8px; font-size: 0.8rem; background: #e9ecef; border: 1px solid #ced4da; border-radius: 6px; color: #495057; }
+        .badge-payment { background-color: #f8f9fa; color: #6c757d; font-size: 0.75rem; padding: 3px 6px; border-radius: 4px; border: 1px solid #dee2e6; margin: 1px; display: inline-block; }
+    </style>
+</head>
+<body class="bg-light">
+
+<!-- NHÚNG THANH MENU ĐIỀU HƯỚNG CHUNG -->
+{% include 'navbar.html' %}
+
+<div class="container-fluid mt-2 px-4 mb-5">
+    
+    <div class="card shadow-sm mb-4">
+        <div class="card-body p-4">
+            <h5 class="fw-bold text-secondary mb-3 d-flex justify-content-between align-items-center">
+                <span>📦 Quản lý Nhóm & Cập nhật Tài khoản</span>
+                <span class="badge bg-secondary" id="acc-last-update-label" style="font-size: 0.8rem; font-weight: normal;">Đang lấy dữ liệu...</span>
+            </h5>
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label text-muted fw-bold">1. Chọn Nhóm</label>
+                    <select id="group-select" class="form-select shadow-sm">
+                        <option value="">Đang tải...</option>
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label text-muted fw-bold">2. Tài khoản trong Nhóm</label>
+                    <div id="account-list" class="form-control bg-light text-muted d-flex flex-wrap align-items-center" style="min-height: 38px; height: auto; max-height: 100px; overflow-y: auto;">
+                        Vui lòng chọn Nhóm
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label text-muted fw-bold">3. Auto Nạp TK (Phút)</label>
+                    <div class="input-group shadow-sm">
+                        <input type="number" id="acc-cron-minutes" class="form-control text-center fw-bold text-primary" style="font-size: 1.1rem;" value="60" min="1" disabled>
+                        <button id="btn-save-acc-cron" class="btn btn-outline-primary fw-bold" style="width: 65px;">Sửa</button>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <button id="btn-fetch" class="btn btn-primary w-100 fw-bold shadow">🔄 Quét Đơn Nhóm Này</button>
+                </div>
+            </div>
+            <div class="small text-muted mt-3">Lưu ý: Danh sách Tài khoản & Nhóm sẽ tự động lấy từ Google Sheet theo "Phút" mà bác cài ở trên.</div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header bg-white py-3">
+            <div class="row align-items-center gy-3">
+                <div class="col-xl-4 col-lg-3 d-flex align-items-center">
+                    <h5 class="mb-0 fw-bold">
+                        Danh sách Đơn hàng <span id="acc-name-label" class="text-primary"></span>
+                        <span class="badge bg-secondary ms-2" id="last-update-label" style="font-size: 0.8rem; font-weight: normal;">Đang lấy dữ liệu...</span>
+                    </h5>
+                </div>
+                <div class="col-xl-8 col-lg-9 d-flex justify-content-lg-end align-items-center gap-3">
+                    <div class="input-group shadow-sm" style="width: 250px;">
+                        <span class="input-group-text bg-light fw-bold text-muted">Auto Quét (Giây)</span>
+                        <input type="number" id="cron-seconds" class="form-control text-center fw-bold text-primary" style="font-size: 1.1rem;" value="30" min="5" disabled>
+                        <button id="btn-save-order-cron" class="btn btn-outline-primary fw-bold" style="width: 60px;">Sửa</button>
+                    </div>
+                    
+                    <div class="d-flex align-items-center bg-light border px-3 py-1 rounded shadow-sm">
+                        <div class="form-check form-switch mb-0 fs-5">
+                            <input class="form-check-input" type="checkbox" id="toggleBoostDetails" style="cursor: pointer;">
+                            <label class="form-check-label text-secondary fs-6 fw-bold ms-1 me-3" for="toggleBoostDetails" style="cursor: pointer; margin-top: 2px;">
+                                Auto-Boost
+                            </label>
+                        </div>
+                        <div class="form-check form-switch mb-0 fs-5 border-start ps-4">
+                            <input class="form-check-input" type="checkbox" id="toggleXRayDetails" style="cursor: pointer;">
+                            <label class="form-check-label text-primary fs-6 fw-bold ms-1" for="toggleXRayDetails" style="cursor: pointer; margin-top: 2px;">
+                                X-Quang Ads
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 text-center">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Tài khoản</th>
+                            <th>Mã đơn</th>
+                            <th>Loại</th>
+                            <th>Trạng thái</th>
+                            <th>Thanh toán</th>
+                            <th>Giá & Lợi nhuận</th>
+                            <th>Số coin</th>
+                            <th>Số tiền</th>
+                            <th>Thời gian tạo</th>
+                        </tr>
+                    </thead>
+                    <tbody id="orders-tbody">
+                        <tr>
+                            <td colspan="9" class="text-muted py-5">Vui lòng chọn nhóm ở Mục 1 để bắt đầu Load dữ liệu Real-time.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const statusMap = {
+        5: { text: "Chờ on-chain (Web3)", color: "secondary" },
+        10: { text: "Chờ Người mua Thanh toán", color: "warning" },
+        20: { text: "Chờ Người bán Mở khóa", color: "info" },
+        30: { text: "Đang Khiếu nại", color: "danger" },
+        90: { text: "Chờ Mua chọn Token", color: "secondary" },
+        100: { text: "Đang Phản đối", color: "danger" },
+        110: { text: "Chờ Gửi phản đối", color: "warning" }
+    };
+
+    function formatTime(timestampStr) {
+        if (!timestampStr) return "N/A";
+        const date = new Date(parseInt(timestampStr));
+        return date.toLocaleString('vi-VN');
+    }
+    
+    function formatLastUpdate(timestamp) {
+        if (!timestamp) return "Đang chờ quét...";
+        const d = new Date(timestamp * 1000);
+        return d.toLocaleTimeString('vi-VN');
+    }
+
+    function formatNumberSpace(numStr) {
+        if (!numStr) return "0";
+        return parseFloat(numStr).toLocaleString('en-US', { maximumFractionDigits: 8 });
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const groupSelect = document.getElementById('group-select');
+        const accountList = document.getElementById('account-list');
+        const btnFetch = document.getElementById('btn-fetch');
+        const tbody = document.getElementById('orders-tbody');
+        const labelAcc = document.getElementById('acc-name-label');
+        const labelUpdate = document.getElementById('last-update-label');
+        const labelAccUpdate = document.getElementById('acc-last-update-label');
+        
+        const toggleBoost = document.getElementById("toggleBoostDetails");
+        const toggleXRay = document.getElementById("toggleXRayDetails");
+
+        let pollingInterval = null;
+
+        fetch('/api/get_pending_cron').then(r => r.json()).then(d => {
+            document.getElementById('cron-seconds').value = d.seconds;
+            document.getElementById('acc-cron-minutes').value = d.acc_minutes;
+        });
+
+        function setupEditSaveToggle(btnId, inputId, isAccCron) {
+            const btn = document.getElementById(btnId);
+            const input = document.getElementById(inputId);
+            
+            btn.addEventListener('click', function() {
+                if (btn.innerText === "Sửa") {
+                    input.disabled = false;
+                    btn.innerText = "Lưu";
+                    btn.classList.remove("btn-outline-primary");
+                    btn.classList.add("btn-primary");
+                    input.focus();
+                } else if (btn.innerText === "Lưu") {
+                    const sec = document.getElementById('cron-seconds').value;
+                    const min = document.getElementById('acc-cron-minutes').value;
+                    const formData = new URLSearchParams();
+                    formData.append('seconds', sec);
+                    formData.append('acc_minutes', min);
+                    
+                    btn.innerText = "...";
+                    input.disabled = true;
+
+                    fetch('/api/update_pending_cron', {
+                        method: 'POST',
+                        body: formData
+                    }).then(r => r.json()).then(d => {
+                        btn.innerText = "Sửa";
+                        btn.classList.remove("btn-primary");
+                        btn.classList.add("btn-outline-primary");
+                        
+                        if(d.status !== "success") {
+                            setTimeout(() => alert("Lỗi: " + d.message), 100);
+                        }
+                    }).catch(e => {
+                        btn.innerText = "Sửa";
+                        btn.classList.remove("btn-primary");
+                        btn.classList.add("btn-outline-primary");
+                        setTimeout(() => alert("Lỗi kết nối khi lưu cấu hình!"), 100);
+                    });
+                }
+            });
+        }
+
+        setupEditSaveToggle('btn-save-acc-cron', 'acc-cron-minutes', true);
+        setupEditSaveToggle('btn-save-order-cron', 'cron-seconds', false);
+
+        toggleBoost.addEventListener("change", function() {
+            const isChecked = this.checked;
+            document.querySelectorAll(".boost-details-row").forEach(row => {
+                row.style.display = isChecked ? "table-row" : "none";
+            });
+        });
+
+        toggleXRay.addEventListener("change", function() {
+            const isChecked = this.checked;
+            document.querySelectorAll(".xray-details-row").forEach(row => {
+                row.style.display = isChecked ? "table-row" : "none";
+            });
+        });
+
+        fetch('/api/get_groups')
+            .then(res => res.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    if (data.acc_updated_at) {
+                        labelAccUpdate.innerText = `Cập nhật chung: ${formatLastUpdate(data.acc_updated_at)}`;
+                    } else {
+                        labelAccUpdate.innerText = `Cập nhật chung: Chờ Cronjob...`;
+                    }
+                    
+                    if (data.pending_updated_at) {
+                        labelUpdate.innerText = `Cập nhật chung: ${formatLastUpdate(data.pending_updated_at)}`;
+                    } else {
+                        labelUpdate.innerText = `Cập nhật chung: Chờ Cronjob...`;
+                    }
+
+                    if (data.groups && data.groups.length > 0) {
+                        data.groups.sort((a, b) => a.localeCompare(b, undefined, {numeric: true, sensitivity: 'base'}));
+                        groupSelect.innerHTML = '<option value="">-- Chọn Nhóm --</option>';
+                        data.groups.forEach(g => {
+                            groupSelect.innerHTML += `<option value="${g}">${g}</option>`;
+                        });
+                    } else {
+                        groupSelect.innerHTML = '<option value="">Không tìm thấy nhóm</option>';
+                    }
+                }
+            }).catch(e => {
+                groupSelect.innerHTML = '<option value="">Lỗi tải dữ liệu</option>';
+            });
+
+        groupSelect.addEventListener('change', function() {
+            const group = this.value;
+            accountList.innerHTML = 'Đang tải danh sách...';
+
+            if (!group) {
+                accountList.innerHTML = 'Vui lòng chọn Nhóm để xem';
+                tbody.innerHTML = '<tr><td colspan="9" class="text-muted py-5">Vui lòng chọn nhóm ở Mục 1 để bắt đầu Load dữ liệu Real-time.</td></tr>';
+                labelAcc.innerText = '';
+                
+                fetch('/api/get_groups').then(r => r.json()).then(d => {
+                    labelAccUpdate.innerText = d.acc_updated_at ? `Cập nhật chung: ${formatLastUpdate(d.acc_updated_at)}` : `Chờ Cronjob...`;
+                    labelUpdate.innerText = d.pending_updated_at ? `Cập nhật chung: ${formatLastUpdate(d.pending_updated_at)}` : `Chờ Cronjob...`;
+                });
+                
+                if(pollingInterval) clearInterval(pollingInterval);
+                return;
+            }
+
+            fetch(`/api/get_accounts?group=${group}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        if (data.updated_at) {
+                            labelAccUpdate.innerText = `Cập nhật riêng: ${formatLastUpdate(data.updated_at)}`;
+                        }
+                        if (data.accounts.length > 0) {
+                            let html = '';
+                            data.accounts.forEach(acc => {
+                                html += `<span class="acc-badge">🤖 ${acc.email}</span>`;
+                            });
+                            accountList.innerHTML = html;
+                            labelAcc.innerText = `(Nhóm: ${group})`;
+                            
+                            loadDataFromCache(group);
+
+                            if(pollingInterval) clearInterval(pollingInterval);
+                            pollingInterval = setInterval(() => {
+                                loadDataFromCache(group, true);
+                            }, 3000);
+                        } else {
+                            accountList.innerHTML = '<span class="text-warning fw-bold">Nhóm này trống (Chưa có tài khoản nào trên Google Sheet).</span>';
+                            tbody.innerHTML = '<tr><td colspan="9" class="text-warning py-5 fw-bold">Nhóm trống, không có đơn hàng để hiển thị.</td></tr>';
+                            labelAcc.innerText = `(Nhóm: ${group} - Trống)`;
+                            labelUpdate.innerText = 'Chờ quét...';
+                            if(pollingInterval) clearInterval(pollingInterval);
+                        }
+                    } else {
+                        accountList.innerHTML = '<span class="text-danger">Lỗi kết nối khi tải danh sách. Vui lòng thử lại!</span>';
+                        tbody.innerHTML = '<tr><td colspan="9" class="text-danger py-5">Không tải được dữ liệu.</td></tr>';
+                        if(pollingInterval) clearInterval(pollingInterval);
+                    }
+                });
+        });
+
+        btnFetch.addEventListener('click', function() {
+            const group = groupSelect.value;
+            if (!group) {
+                alert("Vui lòng chọn Nhóm ở Mục 1 trước khi bấm Quét Đơn!");
+                return;
+            }
+            
+            tbody.innerHTML = '<tr><td colspan="9" class="py-5"><div class="spinner-border text-primary"></div><div class="mt-2 fw-bold text-primary">Đang quét nóng Đơn hàng từ Bybit cho nhóm ' + group + '...</div></td></tr>';
+            btnFetch.disabled = true;
+            
+            fetch(`/api/force_pending_scan?group=${group}`)
+                .then(res => res.json())
+                .then(data => {
+                    btnFetch.disabled = false;
+                    renderTable(data);
+                }).catch(e => {
+                    btnFetch.disabled = false;
+                    tbody.innerHTML = '<tr><td colspan="9" class="text-danger py-4 fw-bold">Lỗi kết nối ép quét</td></tr>';
+                });
+        });
+
+        function loadDataFromCache(group, isSilent = false) {
+            if (!isSilent) tbody.innerHTML = '<tr><td colspan="9" class="py-5 text-muted">Đang đọc dữ liệu từ Database Server...</td></tr>';
+            
+            fetch(`/api/get_pending_orders?group=${group}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        renderTable(data);
+                    }
+                });
+        }
+
+        function renderTable(data) {
+            labelUpdate.innerText = `Cập nhật riêng: ${formatLastUpdate(data.updated_at)}`;
+            
+            const items = (data.data && data.data.items) ? data.data.items : [];
+            if (items.length === 0) {
+                const msg = data.message ? data.message : "Tuyệt vời! Không có đơn hàng Mua Pending nào.";
+                tbody.innerHTML = `<tr><td colspan="9" class="text-success py-5 fw-bold">${msg}</td></tr>`;
+                return;
+            }
+
+            let rows = '';
+            const showBoost = toggleBoost.checked ? "table-row" : "none";
+            const showXRay = toggleXRay.checked ? "table-row" : "none";
+
+            items.forEach(order => {
+                const orderTypeHtml = (order.orderType && order.orderType !== 'ORIGIN') ? `<br><small class="text-muted">${order.orderType}</small>` : '';
+                const typeBadge = '<span class="badge bg-success">MUA VÀO</span>';
+                const statusInfo = statusMap[order.status] || { text: `Unknown (${order.status})`, color: "dark" };
+                const statusBadge = `<span class="badge bg-${statusInfo.color}">${statusInfo.text}</span>`;
+                
+                const rawQty = order.notifyTokenQuantity ? order.notifyTokenQuantity : (parseFloat(order.amount) / parseFloat(order.price));
+                const tokenQty = formatNumberSpace(rawQty);
+                const amountFmt = formatNumberSpace(order.amount);
+                const payMethodName = order.payment_method_name || 'N/A';
+                const payBadge = `<span class="badge bg-light border text-dark shadow-sm px-2 py-1">${payMethodName}</span>`;
+
+                let priceHtml = `Giá Mua: <b class="text-success">${order.price}</b>`;
+                if (order.expected_sell_price && order.target_margin > 0) {
+                    let dec = order.price.includes('.') ? order.price.split('.')[1].length : 0;
+                    let sellPriceFmt = parseFloat(order.expected_sell_price).toLocaleString('en-US', {
+                        minimumFractionDigits: dec,
+                        maximumFractionDigits: dec
+                    });
+                    
+                    let targetMarginFmt = parseFloat(order.target_margin).toFixed(2).replace(/\.00$/, '');
+                    let actualMarginFmt = parseFloat(order.actual_margin || 0).toFixed(2).replace(/\.00$/, '');
+                    
+                    // --- HIỂN THỊ CẢNH BÁO BIẾN ĐỘNG GIÁ MỚI THÊM ---
+                    let alertHtml = '';
+                    if (order.sell_change_pct !== undefined && order.prev_expected_sell_price > 0) {
+                        let color = order.sell_change_pct > 0 ? 'success' : (order.sell_change_pct < 0 ? 'danger' : 'muted');
+                        let sign = order.sell_change_pct > 0 ? '▲ +' : (order.sell_change_pct < 0 ? '▼ ' : '');
+                        let alertIcon = order.sell_alert ? ' 🚨' : '';
+                        alertHtml = `<span class="text-${color} small fw-bold ms-2">${sign}${order.sell_change_pct}%${alertIcon}</span>`;
+                    }
+                    
+                    let rankHtml = '';
+                    if (order.filtered_rank && order.raw_rank) {
+                        rankHtml = `<br><span class="badge bg-danger text-white mt-1" style="font-size:0.75rem;">Top Lọc: ${order.filtered_rank} | Gốc: ${order.raw_rank}</span>`;
+                    }
+
+                    priceHtml += `<br>
+                        <span class="text-danger small">Dự kiến Bán: <b>${sellPriceFmt}</b>${alertHtml}</span><br>
+                        <span class="badge bg-warning text-dark mt-1" style="font-size:0.7rem;">Lãi TC: ${targetMarginFmt}% | Thực: ${actualMarginFmt}%</span>
+                        ${rankHtml}`;
+                }
+
+                rows += `
+                    <tr>
+                        <td><span class="badge border border-primary text-primary bg-light px-2 py-1">${order.account_name}</span></td>
+                        <td><b class="text-dark">${order.id}</b>${orderTypeHtml}</td>
+                        <td>${typeBadge}</td>
+                        <td>${statusBadge}</td>
+                        <td>${payBadge}</td>
+                        <td>${priceHtml}</td>
+                        <td><b class="text-primary">${tokenQty}</b> <small>${order.tokenId}</small></td>
+                        <td><b class="text-success">${amountFmt}</b> <small>${order.currencyId}</small></td>
+                        <td>${formatTime(order.createDate)}</td>
+                    </tr>
+                `;
+
+                // BẢNG LOGIC AUTO-BOOST
+                if (order.boost_reason) {
+                    let boostTitle = order.is_boosted 
+                        ? `🚀 <b>Auto-Boost:</b> Đã sử dụng <b>${(order.margin_used || 0).toFixed(3)}%</b> lợi nhuận dư.`
+                        : `🛡️ <b>An toàn / Tối ưu:</b> Tự động căn chỉnh giá theo mức Lợi nhuận chuẩn.`;
+                    
+                    rows += `
+                    <tr class="boost-details-row" style="background-color: #fff9e6; display: ${showBoost};">
+                        <td colspan="9" class="text-start ps-4 pb-2 pt-2 border-bottom">
+                            <div class="text-dark small mb-1">
+                                ${boostTitle}
+                                <span class="ms-3 text-muted">|</span>
+                                <span class="ms-3">Lãi lúc Quét: <b class="text-secondary">${(order.old_margin || 0).toFixed(2)}%</b> ➔ Lãi Chốt: <b class="text-primary">${(order.actual_margin || 0).toFixed(2)}%</b></span>
+                                <span class="ms-3 text-muted">|</span>
+                                <span class="ms-3">Top Bán ra: <b class="text-secondary">${order.orig_sell_rank || '-'}</b> ➔ <b class="text-danger">${order.filtered_rank || '-'}</b></span>
+                            </div>
+                            <div class="text-muted small fst-italic">
+                                👉 <b>Logic:</b> ${order.boost_reason}
+                            </div>
+                        </td>
+                    </tr>`;
+                }
+
+                // BẢNG X-QUANG ĐỐI THỦ
+                if (order.competitor_table && order.competitor_table.length > 0) {
+                    let xrayHtml = `
+                    <tr class="xray-details-row" style="background-color: #f1f3f5; display: ${showXRay};">
+                        <td colspan="9" class="p-3 border-bottom">
+                            <div class="bg-white p-2 rounded shadow-sm border" style="max-width: 900px; margin: 0 auto;">
+                                <h6 class="fw-bold text-primary mb-2 text-start ms-2">🔍 Bảng X-Quang (Mô phỏng vị trí hiển thị)</h6>
+                                <table class="table table-sm table-bordered text-center align-middle mb-0" style="font-size: 0.85rem;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th width="8%">Top</th>
+                                            <th width="25%">Nhà Quảng Cáo</th>
+                                            <th width="15%">Giá Bán</th>
+                                            <th width="22%">Giới Hạn (Min - Max)</th>
+                                            <th>Thanh Toán</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                    `;
+
+                    order.competitor_table.forEach(c => {
+                        const bgClass = c.is_me ? 'bg-success text-white' : '';
+                        const textClass = c.is_me ? 'text-white fw-bold' : 'text-dark fw-bold';
+                        const payBadges = c.payments.split(',').map(p => `<span class="badge-payment ${c.is_me ? 'border-0' : ''}">${p.trim()}</span>`).join(' ');
+
+                        xrayHtml += `
+                            <tr class="${bgClass}">
+                                <td class="${c.is_me ? 'fw-bold' : ''}">#${c.display_rank}</td>
+                                <td class="text-start ps-3 ${textClass}">${c.advertiser}</td>
+                                <td class="${c.is_me ? 'fw-bold' : 'text-danger fw-bold'}">${parseFloat(c.price).toLocaleString('en-US', {maximumFractionDigits:8})}</td>
+                                <td class="${c.is_me ? '' : 'text-muted'}">${parseFloat(c.min_amount).toLocaleString('en-US')} - ${parseFloat(c.max_amount).toLocaleString('en-US')}</td>
+                                <td class="text-start">${payBadges}</td>
+                            </tr>
+                        `;
+                    });
+
+                    xrayHtml += `
+                                    </tbody>
+                                </table>
+                            </div>
+                        </td>
+                    </tr>`;
+                    rows += xrayHtml;
+                }
+            });
+            tbody.innerHTML = rows;
+        }
+    });
+</script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Tổng Quan Giá - Bybit P2P Bot</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; }
+        .badge-payment { background-color: #e9ecef; color: #495057; font-size: 0.75rem; padding: 4px 6px; border-radius: 4px; margin: 2px; display: inline-block; border: 1px solid #dee2e6;}
+        .card-header { background: linear-gradient(90deg, #17a2b8, #0dcaf0); color: white; }
+        /* Hiệu ứng chớp xanh mượt mà khi dòng thay đổi giá */
+        .flash-update { animation: flashUpdate 1.5s ease-out; }
+        @keyframes flashUpdate { 0% { background-color: #d1e7dd; } 100% { background-color: transparent; } }
+    </style>
+</head>
+<body class="bg-light">
+
+<!-- NHÚNG THANH MENU ĐIỀU HƯỚNG CHUNG -->
+{% include 'navbar.html' %}
+
+<div class="container-fluid mt-2 px-4 mb-5">
+    <h2 class="mb-4">Hệ thống Auto Fetch P2P Bybit</h2>
+
+    <!-- Bộ lọc Settings Info -->
+    <div class="alert alert-secondary shadow-sm mb-4">
+        <h6 class="fw-bold mb-2">⚙️ Bộ lọc Hệ thống đang áp dụng:</h6>
+        <div class="small text-dark">
+            <span class="me-3"><b>Lọc rác:</b> Biên độ ≥ {{ setting.min_max_diff }}, Min ≤ {{ setting.min_usdt_limit }}, Max ≥ {{ setting.max_usdt_limit }}, Hoàn thành ≥ {{ setting.min_execute_rate }}%</span>
+            <span class="me-3"><b>Chống phá giá:</b> N = {{ setting.outlier_n }}, Tối thiểu = {{ setting.outlier_percent }}%</span>
+            <span><b>Tối ưu:</b> Quét Max Top {{ setting.max_top_sell }} Bán ra.</span>
+        </div>
+        <div class="small mt-1 text-primary fw-bold">👉 API lấy dữ liệu JSON cho Extension: <a href="/api/prices" target="_blank">/api/prices</a></div>
+    </div>
+
+    <!-- Bảng Dữ Liệu -->
+    <div class="card shadow-sm">
+        <div class="card-header py-3 d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center">
+                <h5 class="mb-0 fw-bold me-4">🌐 Bảng Tối Ưu Giá Thời Gian Thực</h5>
+                
+                <!-- NÚT CÔNG TẮC BẬT TẮT GIẢI THÍCH -->
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="toggleBoostDetails" style="cursor: pointer;">
+                    <label class="form-check-label text-white small fw-bold" for="toggleBoostDetails" style="cursor: pointer; opacity: 0.9;">
+                        Hiển thị chi tiết Auto-Boost & Logic
+                    </label>
+                </div>
+            </div>
+            
+            <small>Cập nhật lúc: <b id="last-update-time">{{ wp_last_update }}</b> (UTC+7) 
+                <span id="loading-spinner" class="ms-2" style="display: none;">⏳</span>
+            </small>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover table-bordered text-center align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th rowspan="2" width="8%" class="align-middle">Thị trường</th>
+                            <th rowspan="2" width="20%" class="align-middle text-start ps-4">Phương thức Yêu cầu</th>
+                            <th colspan="4" class="text-success">MUA VÀO (USDT)</th>
+                            <th colspan="4" class="text-danger">BÁN RA (USDT)</th>
+                            <th colspan="2" class="text-primary">LỢI NHUẬN</th>
+                        </tr>
+                        <tr>
+                            <th class="text-success">Giá Mua</th>
+                            <th class="text-success">Biến động</th>
+                            <th>Top Lọc</th>
+                            <th>Top Gốc</th>
+                            <th class="text-danger">Giá Bán</th>
+                            <th class="text-danger">Biến động</th>
+                            <th>Top Lọc</th>
+                            <th>Top Gốc</th>
+                            <th>Tiêu Chuẩn</th>
+                            <th class="text-primary">Thực Tế</th>
+                        </tr>
+                    </thead>
+                    <tbody id="overview-tbody">
+                        {% for row in results %}
+                        <tr>
+                            <td><b class="text-dark fs-6">{{ row.currency }}</b></td>
+                            <td class="text-start ps-4">
+                                {% for p in row.payments %}
+                                    <span class="badge-payment">{{ p }}</span>
+                                {% endfor %}
+                            </td>
+                            <!-- MUA -->
+                            <td><b class="text-success fs-6">{{ row.buy_price }}</b></td>
+                            <td>
+                                {% if row.buy_change_pct > 0 %}
+                                    <span class="text-success small fw-bold" style="font-size: 0.85rem;">▲ +{{ row.buy_change_pct }}%</span>
+                                {% elif row.buy_change_pct < 0 %}
+                                    <span class="text-danger small fw-bold" style="font-size: 0.85rem;">▼ {{ row.buy_change_pct }}%</span>
+                                {% else %}
+                                    <span class="text-muted fw-bold" style="font-size: 0.85rem;">➖</span>
+                                {% endif %}
+                            </td>
+                            <td><span class="badge bg-success">{{ row.buy_rank }}</span></td>
+                            <td><span class="badge bg-secondary">{{ row.raw_buy_rank }}</span></td>
+                            
+                            <!-- BÁN -->
+                            <td><b class="text-danger fs-6">{{ row.sell_price }}</b></td>
+                            <td>
+                                {% if row.sell_change_pct > 0 %}
+                                    <span class="text-success small fw-bold" style="font-size: 0.85rem;">▲ +{{ row.sell_change_pct }}%</span>
+                                {% elif row.sell_change_pct < 0 %}
+                                    <span class="text-danger small fw-bold" style="font-size: 0.85rem;">▼ {{ row.sell_change_pct }}%</span>
+                                {% else %}
+                                    <span class="text-muted fw-bold" style="font-size: 0.85rem;">➖</span>
+                                {% endif %}
+                            </td>
+                            <td><span class="badge bg-danger">{{ row.sell_rank }}</span></td>
+                            <td><span class="badge bg-secondary">{{ row.raw_sell_rank }}</span></td>
+                            
+                            <!-- LỢI NHUẬN -->
+                            <td>{{ row.target_margin }}%</td>
+                            <td><b class="text-primary">{{ row.actual_margin }}%</b></td>
+                        </tr>
+                        
+                        <!-- DÒNG BÁO CÁO AUTO-COMPROMISE (MẶC ĐỊNH ẨN) -->
+                        {% if row.boost_reason %}
+                        <tr class="boost-details-row" style="background-color: #fff9e6; display: none;">
+                            <td colspan="12" class="text-start ps-4 pb-2 pt-2 border-bottom">
+                                <div class="text-dark small mb-1">
+                                    {% if row.is_boosted %}
+                                        🚀 <b>Auto-Boost:</b> Đã sử dụng <b>{{ row.margin_used }}%</b> lợi nhuận dư.
+                                    {% else %}
+                                        🛡️ <b>An toàn / Tối ưu:</b> Tự động căn chỉnh giá theo mức Lợi nhuận chuẩn.
+                                    {% endif %}
+                                    <span class="ms-3 text-muted">|</span>
+                                    <span class="ms-3">Lãi: <b class="text-secondary">{{ row.old_margin }}%</b> ➔ <b class="text-primary">{{ row.actual_margin }}%</b></span>
+                                    <span class="ms-3 text-muted">|</span>
+                                    <span class="ms-3">Top Mua: <b class="text-secondary">{{ row.orig_buy_rank }}</b> ➔ <b class="text-success">{{ row.buy_rank }}</b></span>
+                                    <span class="ms-3 text-muted">|</span>
+                                    <span class="ms-3">Top Bán: <b class="text-secondary">{{ row.orig_sell_rank }}</b> ➔ <b class="text-danger">{{ row.sell_rank }}</b></span>
+                                </div>
+                                <div class="text-muted small fst-italic">
+                                    👉 <b>Logic:</b> {{ row.boost_reason }}
+                                </div>
+                            </td>
+                        </tr>
+                        {% endif %}
+                        
+                        {% else %}
+                        <tr><td colspan="12" class="text-muted py-4 text-center">Chưa có dữ liệu nào. Vui lòng đợi Cronjob chạy hoặc ấn Refresh.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- SCRIPTS XỬ LÝ AJAX AUTO-UPDATE -->
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        const toggleCheckbox = document.getElementById("toggleBoostDetails");
+        
+        function applyToggle() {
+            const isChecked = toggleCheckbox.checked;
+            const detailsRows = document.querySelectorAll(".boost-details-row");
+            detailsRows.forEach(function(row) {
+                row.style.display = isChecked ? "table-row" : "none";
+            });
+        }
+        
+        toggleCheckbox.addEventListener("change", applyToggle);
+
+        // HÀM AUTO FETCH DỮ LIỆU TỪ SERVER MỖI 10 GIÂY
+        function fetchLatestOverview() {
+            const spinner = document.getElementById('loading-spinner');
+            spinner.style.display = 'inline-block';
+            
+            fetch('/overview_ajax')
+                .then(response => response.json())
+                .then(data => {
+                    if(data && data.html) {
+                        document.getElementById('overview-tbody').innerHTML = data.html;
+                        document.getElementById('last-update-time').innerText = data.last_update;
+                        
+                        // Kích hoạt lại hiệu ứng toggle row bị ẩn
+                        applyToggle();
+                    }
+                })
+                .catch(err => console.error("Lỗi update overview:", err))
+                .finally(() => {
+                    spinner.style.display = 'none';
+                });
+        }
+
+        // Tự động tải lại sau mỗi 10 giây (10000ms)
+        setInterval(fetchLatestOverview, 10000);
+    });
+</script>
+</body>
+</html>

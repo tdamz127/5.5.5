@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Tất cả đơn Pending - Bybit P2P Bot</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .paired-row { background-color: #f0fdf4 !important; }
+        .table th, .table td { vertical-align: middle; font-size: 0.9rem; }
+        .nav-tabs .nav-link { color: #495057; font-weight: bold; background-color: #f8f9fa; border: 1px solid #dee2e6; margin-right: 5px; }
+        .nav-tabs .nav-link.active { color: #0d6efd; background-color: #fff; border-bottom-color: transparent; }
+        
+        /* CSS xử lý ẩn cột - không bị ảnh hưởng bởi AJAX load */
+        body.hide-acc-buy .col-acc-buy { display: none !important; }
+        body.hide-order-buy .col-order-buy { display: none !important; }
+        body.hide-kyc-buy .col-kyc-buy { display: none !important; }
+        body.hide-price-buy .col-price-buy { display: none !important; }
+        body.hide-note-buy .col-note-buy { display: none !important; }
+
+        body.hide-acc-sell .col-acc-sell { display: none !important; }
+        body.hide-order-sell .col-order-sell { display: none !important; }
+        body.hide-kyc-sell .col-kyc-sell { display: none !important; }
+        body.hide-price-sell .col-price-sell { display: none !important; }
+        body.hide-note-sell .col-note-sell { display: none !important; }
+
+        body.hide-diff .col-diff { display: none !important; }
+        body.hide-warn .col-warn { display: none !important; }
+    </style>
+</head>
+<body class="bg-light">
+
+<!-- NHÚNG THANH MENU ĐIỀU HƯỚNG CHUNG -->
+{% include 'navbar.html' %}
+
+<!-- ĐỊNH NGHĨA MACRO BẢNG TRƯỚC KHI SỬ DỤNG (BẮT BUỘC TRONG JINJA2) -->
+{% macro render_table(paired_list) %}
+<div class="table-responsive">
+    <table class="table table-hover table-bordered mb-0 text-center align-middle data-table">
+        <thead class="table-light" style="font-size: 0.85rem;">
+            <tr>
+                <th colspan="5" class="text-success border-end border-success border-opacity-25" style="background-color: #ebfbf0;">BÊN MUA (BUY - MÀU XANH)</th>
+                <th colspan="5" class="text-danger border-end border-danger border-opacity-25" style="background-color: #fdf2f2;">BÊN BÁN (SELL - MÀU ĐỎ)</th>
+                <th rowspan="2" class="col-diff bg-warning bg-opacity-10" style="min-width: 90px;">Tiền tệ &<br>Diff</th>
+                <th rowspan="2" class="col-warn bg-danger bg-opacity-10" style="min-width: 140px;">Cảnh báo<br>Lừa đảo</th>
+            </tr>
+            <tr>
+                <th class="col-acc-buy" style="background-color: #ebfbf0;">Mã acc</th>
+                <th class="col-order-buy" style="background-color: #ebfbf0;">Mã đơn, Trạng thái<br><span class="text-muted fw-normal" style="font-size: 0.75rem;">& Thời gian tạo</span></th>
+                <th class="col-kyc-buy" style="background-color: #ebfbf0;">KYC Code</th>
+                <th class="col-price-buy" style="background-color: #ebfbf0; min-width: 150px;">Số tiền & Giá</th>
+                <th class="col-note-buy border-end border-success border-opacity-25" style="background-color: #ebfbf0; min-width: 130px;">Ghi chú</th>
+                
+                <th class="col-acc-sell" style="background-color: #fdf2f2;">Mã acc</th>
+                <th class="col-order-sell" style="background-color: #fdf2f2;">Mã đơn, Trạng thái<br><span class="text-muted fw-normal" style="font-size: 0.75rem;">& Thời gian tạo</span></th>
+                <th class="col-kyc-sell" style="background-color: #fdf2f2;">KYC Code</th>
+                <th class="col-price-sell" style="background-color: #fdf2f2; min-width: 150px;">Số tiền & Giá</th>
+                <th class="col-note-sell border-end border-danger border-opacity-25" style="background-color: #fdf2f2; min-width: 130px;">Ghi chú</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for pair in paired_list %}
+            <tr class="{% if pair.buy and pair.sell %}paired-row{% endif %}">
+                <!-- ================= BÊN MUA ================= -->
+                {% if pair.buy %}
+                    <td class="col-acc-buy fw-bold text-success">{{ pair.buy.account_name }}<br><span class="text-muted small fw-normal">[{{ pair.buy.group_name }}]</span></td>
+                    <td class="col-order-buy">
+                        <div class="font-monospace text-secondary mb-1" style="font-size: 0.8rem;">{{ pair.buy.id }}</div>
+                        {% set s_buy = pair.buy.status|order_status %}
+                        <div class="mb-1"><span class="badge bg-{{ s_buy.color }}">{{ s_buy.text }}</span></div>
+                        <div class="text-muted" style="font-size: 0.75rem;">{{ pair.buy.createDate|format_time }}</div>
+                    </td>
+                    <td class="col-kyc-buy fw-bold">
+                        {% if pair.buy.kyc_match == True %}
+                            <span class="text-success">{{ pair.buy.kycCountryCode }}</span>
+                        {% elif pair.buy.kyc_blacklist %}
+                            <span class="text-danger">{{ pair.buy.kycCountryCode }}</span>
+                            <div class="badge bg-danger mt-1" style="font-size: 0.65rem;">BLACKLIST</div>
+                        {% elif pair.buy.kyc_whitelist %}
+                            <span class="text-primary">{{ pair.buy.kycCountryCode }}</span>
+                            <div class="badge bg-primary mt-1" style="font-size: 0.65rem;">WHITELIST</div>
+                        {% elif pair.buy.kyc_match == False %}
+                            <span class="text-warning text-dark">{{ pair.buy.kycCountryCode }}</span>
+                        {% else %}
+                            <span class="text-secondary">{{ pair.buy.kycCountryCode }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="col-price-buy">
+                        <div class="fw-bold text-success" style="font-size: 1.1rem;">{{ pair.buy.amount|format_num }}</div>
+                        <div class="text-muted mb-1" style="font-size: 0.8rem;">Thực tế: {{ pair.buy.price|format_num }}</div>
+                        
+                        <div class="mt-1 pt-1 border-top text-start" style="font-size: 0.75rem;">
+                            {% if pair.buy.suggested_prices %}
+                                {% set t_len = pair.buy.suggested_prices|length %}
+                                {% for p in pair.buy.suggested_prices %}
+                                    <div class="text-success fw-bold">{% if t_len > 1 %}M{{ loop.index }}:{% else %}M:{% endif %} {{ p.buy }}</div>
+                                {% endfor %}
+                            {% else %}
+                                <span class="text-muted">-</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td class="col-note-buy border-end border-success border-opacity-25">
+                        <div class="text-start" style="font-size: 0.75rem; line-height: 1.4;">
+                            <div>Đơn: <b class="text-dark">{{ pair.buy.current_usdt|default(0)|format_num(true) }} USDT</b></div>
+                            <div class="text-muted">Tổng KL: <span class="fw-bold">{{ pair.buy.stats_total_trade|default(0)|format_num(true) }}</span></div>
+                            <div class="text-muted">TB 30n: {{ pair.buy.stats_avg_30d|default(0)|format_num(true) }}</div>
+                            <div class="text-muted">TB Tổng: {{ pair.buy.stats_avg_total|default(0)|format_num(true) }}</div>
+                        </div>
+                    </td>
+                {% else %}
+                    <td class="col-acc-buy text-muted border-end border-success border-opacity-25"><i>(Không có)</i></td>
+                    <td class="col-order-buy text-muted border-end border-success border-opacity-25">-</td>
+                    <td class="col-kyc-buy text-muted border-end border-success border-opacity-25">-</td>
+                    <td class="col-price-buy text-muted border-end border-success border-opacity-25">-</td>
+                    <td class="col-note-buy text-muted border-end border-success border-opacity-25">-</td>
+                {% endif %}
+
+                <!-- ================= BÊN BÁN ================= -->
+                {% if pair.sell %}
+                    <td class="col-acc-sell fw-bold text-danger">{{ pair.sell.account_name }}<br><span class="text-muted small fw-normal">[{{ pair.sell.group_name }}]</span></td>
+                    <td class="col-order-sell">
+                        <div class="font-monospace text-secondary mb-1" style="font-size: 0.8rem;">{{ pair.sell.id }}</div>
+                        {% set s_sell = pair.sell.status|order_status %}
+                        <div class="mb-1"><span class="badge bg-{{ s_sell.color }}">{{ s_sell.text }}</span></div>
+                        <div class="text-muted" style="font-size: 0.75rem;">{{ pair.sell.createDate|format_time }}</div>
+                    </td>
+                    <td class="col-kyc-sell fw-bold">
+                        {% if pair.sell.kyc_match == True %}
+                            <span class="text-success">{{ pair.sell.kycCountryCode }}</span>
+                        {% elif pair.sell.kyc_blacklist %}
+                            <span class="text-danger">{{ pair.sell.kycCountryCode }}</span>
+                            <div class="badge bg-danger mt-1" style="font-size: 0.65rem;">BLACKLIST</div>
+                        {% elif pair.sell.kyc_whitelist %}
+                            <span class="text-primary">{{ pair.sell.kycCountryCode }}</span>
+                            <div class="badge bg-primary mt-1" style="font-size: 0.65rem;">WHITELIST</div>
+                        {% elif pair.sell.kyc_match == False %}
+                            <span class="text-warning text-dark">{{ pair.sell.kycCountryCode }}</span>
+                        {% else %}
+                            <span class="text-secondary">{{ pair.sell.kycCountryCode }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="col-price-sell">
+                        <div class="fw-bold text-danger" style="font-size: 1.1rem;">{{ pair.sell.amount|format_num }}</div>
+                        <div class="text-muted mb-1" style="font-size: 0.8rem;">Thực tế: {{ pair.sell.price|format_num }}</div>
+
+                        <div class="mt-1 pt-1 border-top text-start" style="font-size: 0.75rem;">
+                            {% if pair.buy and pair.buy.expected_sell_price %}
+                                <div class="text-danger fw-bold">
+                                    B: {{ pair.buy.expected_sell_price|format_num }}
+                                    {% if pair.buy.filtered_rank %}
+                                        <span class="text-muted small">(Top {{ pair.buy.filtered_rank }})</span>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td class="col-note-sell border-end border-danger border-opacity-25">
+                        <div class="text-start" style="font-size: 0.75rem; line-height: 1.4;">
+                            <div>Số tiền: <b class="text-dark">{{ pair.sell.current_usdt|default(0)|format_num(true) }} USDT</b></div>
+                            <div class="text-muted">Tổng KL: <span class="fw-bold">{{ pair.sell.stats_total_trade|default(0)|format_num(true) }}</span></div>
+                            <div class="text-muted">TB 30n: {{ pair.sell.stats_avg_30d|default(0)|format_num(true) }}</div>
+                            <div class="text-muted">TB Tổng: {{ pair.sell.stats_avg_total|default(0)|format_num(true) }}</div>
+                            {% if pair.sell.stats_warning == 2 %}
+                                <div class="fw-bold mt-1" style="font-size: 0.7rem; color: #8e44ad;">🚨 Đột biến cao!</div>
+                            {% elif pair.sell.stats_warning %}
+                                <div class="text-danger fw-bold mt-1" style="font-size: 0.7rem;">⚠️ Lịch nhỏ!</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                {% else %}
+                    <!-- TRƯỜNG HỢP CHƯA CÓ ĐƠN BÁN (LẺ BÊN MUA) -->
+                    <td class="col-acc-sell text-muted"><i>(Không có)</i></td>
+                    <td class="col-order-sell text-muted">-</td>
+                    <td class="col-kyc-sell text-muted">-</td>
+                    <td class="col-price-sell">
+                        {% if pair.buy and pair.buy.expected_sell_price %}
+                            <div class="text-start" style="font-size: 0.75rem;">
+                                <div class="text-danger fw-bold mt-4 pt-1">
+                                    B: {{ pair.buy.expected_sell_price|format_num }}
+                                    {% if pair.buy.filtered_rank %}
+                                        <span class="text-muted small">(Top {{ pair.buy.filtered_rank }})</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% else %}
+                            <span class="text-muted"><i>(Không có)</i></span>
+                        {% endif %}
+                    </td>
+                    <td class="col-note-sell text-muted border-end border-danger border-opacity-25">-</td>
+                {% endif %}
+                
+                <!-- THÔNG SỐ GHÉP CẶP VÀ TIN TỆ -->
+                <td class="col-diff border-end">
+                    <span class="d-block fw-bold text-dark">{{ pair.currency }}</span>
+                    <span class="d-block text-secondary mt-1 lh-sm" style="font-size: 10px; max-width: 120px; margin: 0 auto;">
+                        {% if pair.buy %}
+                            [{{ pair.buy.expected_codes }}]
+                        {% elif pair.sell %}
+                            [{{ pair.sell.expected_codes }}]
+                        {% endif %}
+                    </span>
+                    {% if pair.buy and pair.sell %}
+                        <span class="badge bg-warning text-dark mt-1" title="Chênh lệch" style="font-size: 11px;">Diff: {{ pair.diff|format_num }}</span>
+                    {% else %}
+                        <span class="text-muted d-block mt-1">-</span>
+                    {% endif %}
+                </td>
+
+                <!-- CẢNH BÁO LỪA ĐẢO TỔNG HỢP -->
+                <td class="col-warn">
+                    <!-- Cảnh báo 1: Theo logic KYC / Blacklist mới -->
+                    {% if pair.pair_kyc_scam %}
+                        <div class="badge bg-danger text-wrap lh-base p-2 w-100 mb-1 fw-bold shadow-sm" style="font-size: 0.8rem;">
+                            {{ pair.pair_scam_reason }}
+                        </div>
+                    {% endif %}
+                    
+                    <!-- Cảnh báo 2: Lịch sử giao dịch nhỏ và tăng đột biến (CHỈ XÉT BÊN BÁN) -->
+                    {% if pair.sell and pair.sell.stats_warning == 2 %}
+                        <div class="badge text-wrap lh-base p-2 w-100 mt-1 fw-bold shadow-sm" style="font-size: 0.8rem; background-color: #8e44ad !important; color: white;">
+                            🚨 Đối tác khả năng lừa đảo cao (Khối lượng TĂNG ĐỘT BIẾN)
+                        </div>
+                    {% elif pair.sell and (pair.sell.stats_warning == 1 or pair.sell.stats_warning == True) %}
+                        <div class="badge bg-danger text-wrap lh-base p-2 w-100 mt-1 fw-bold shadow-sm" style="font-size: 0.8rem;">
+                            🚨 Cảnh báo: Lịch sử giao dịch nhỏ và tăng khối lượng
+                        </div>
+                    {% endif %}
+
+                    <!-- Nếu không dính cảnh báo nào -->
+                    {% if not pair.pair_kyc_scam and not (pair.sell and pair.sell.stats_warning) %}
+                        <span class="text-muted">-</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="12" class="text-center py-4 text-muted">
+                    Đang trống. Vui lòng chờ vài giây để Cronjob quét lấy dữ liệu...
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endmacro %}
+
+
+<div class="container-fluid mt-2 mb-5 px-3">
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+            <span>Danh sách đơn tự động ghép cặp & Đánh giá KYC</span>
+            <div class="d-flex align-items-center gap-3">
+                <span class="badge bg-secondary text-white" id="last-update-time" style="font-weight: normal; font-size: 0.85rem;">
+                    ⏳ Đang lấy thời gian...
+                </span>
+                <span class="badge bg-success">Mua bên trái - Bán bên phải</span>
+            </div>
+        </div>
+        <div class="card-body p-3">
+            
+            <!-- THANH CÔNG CỤ ẨN/HIỆN CỘT -->
+            <div class="mb-3 d-flex flex-wrap gap-2 align-items-center bg-light p-2 rounded border border-secondary border-opacity-25" id="column-toggles">
+                <strong class="text-dark small ms-1 me-2">👁️ Ẩn/Hiện cột:</strong>
+                
+                <div class="btn-group btn-group-sm shadow-sm" role="group">
+                    <button type="button" class="btn btn-outline-success active" data-col="acc-buy" onclick="toggleColumn(this)">Acc Mua</button>
+                    <button type="button" class="btn btn-outline-success active" data-col="order-buy" onclick="toggleColumn(this)">Đơn Mua</button>
+                    <button type="button" class="btn btn-outline-success active" data-col="kyc-buy" onclick="toggleColumn(this)">KYC Mua</button>
+                    <button type="button" class="btn btn-outline-success active" data-col="price-buy" onclick="toggleColumn(this)">Giá Mua</button>
+                    <button type="button" class="btn btn-outline-success active" data-col="note-buy" onclick="toggleColumn(this)">Ghi chú Mua</button>
+                </div>
+                
+                <div class="btn-group btn-group-sm shadow-sm" role="group">
+                    <button type="button" class="btn btn-outline-danger active" data-col="acc-sell" onclick="toggleColumn(this)">Acc Bán</button>
+                    <button type="button" class="btn btn-outline-danger active" data-col="order-sell" onclick="toggleColumn(this)">Đơn Bán</button>
+                    <button type="button" class="btn btn-outline-danger active" data-col="kyc-sell" onclick="toggleColumn(this)">KYC Bán</button>
+                    <button type="button" class="btn btn-outline-danger active" data-col="price-sell" onclick="toggleColumn(this)">Giá Bán</button>
+                    <button type="button" class="btn btn-outline-danger active" data-col="note-sell" onclick="toggleColumn(this)">Ghi chú Bán</button>
+                </div>
+                
+                <div class="btn-group btn-group-sm shadow-sm" role="group">
+                    <button type="button" class="btn btn-outline-warning text-dark active" data-col="diff" onclick="toggleColumn(this)">Tiền tệ/Diff</button>
+                    <button type="button" class="btn btn-outline-secondary active" data-col="warn" onclick="toggleColumn(this)">Cảnh báo</button>
+                </div>
+            </div>
+
+            <!-- TABS -->
+            <ul class="nav nav-tabs mb-3" id="orderTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="pending-tab" data-bs-toggle="tab" data-bs-target="#pending-content" type="button" role="tab">🟢 Pending Orders ({{ pending_list|length }})</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="old-tab" data-bs-toggle="tab" data-bs-target="#old-content" type="button" role="tab">📦 Old Completed Orders ({{ old_list|length }})</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link text-danger" id="canceled-tab" data-bs-toggle="tab" data-bs-target="#canceled-content" type="button" role="tab">❌ Old Canceled Orders ({{ canceled_list|length }})</button>
+                </li>
+            </ul>
+
+            <!-- NỘI DUNG TABS -->
+            <div class="tab-content" id="orderTabsContent">
+                
+                <!-- TAB PENDING -->
+                <div class="tab-pane fade show active" id="pending-content" role="tabpanel" tabindex="0">
+                    {{ render_table(pending_list) }}
+                </div>
+
+                <!-- TAB OLD COMPLETED ORDERS -->
+                <div class="tab-pane fade" id="old-content" role="tabpanel" tabindex="0">
+                    {{ render_table(old_list) }}
+                </div>
+
+                <!-- TAB OLD CANCELED ORDERS -->
+                <div class="tab-pane fade" id="canceled-content" role="tabpanel" tabindex="0">
+                    {{ render_table(canceled_list) }}
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const REFRESH_SECONDS = 10; 
+    
+    // Logic Ẩn/Hiện cột
+    function toggleColumn(btn) {
+        const col = btn.getAttribute('data-col');
+        btn.classList.toggle('active');
+        if (btn.classList.contains('active')) {
+            document.body.classList.remove('hide-' + col);
+        } else {
+            document.body.classList.add('hide-' + col);
+        }
+    }
+
+    function updateTimestampText() {
+        const now = new Date();
+        document.getElementById('last-update-time').innerText = 'Cập nhật lúc: ' + now.toLocaleTimeString('vi-VN');
+    }
+
+    function fetchAndUpdateTable() {
+        fetch(window.location.href)
+            .then(response => response.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                
+                // Cập nhật số lượng trên các nút Tab
+                const newPendingTab = doc.getElementById('pending-tab');
+                if(newPendingTab) document.getElementById('pending-tab').innerHTML = newPendingTab.innerHTML;
+                
+                const newOldTab = doc.getElementById('old-tab');
+                if(newOldTab) document.getElementById('old-tab').innerHTML = newOldTab.innerHTML;
+
+                const newCanceledTab = doc.getElementById('canceled-tab');
+                if(newCanceledTab) document.getElementById('canceled-tab').innerHTML = newCanceledTab.innerHTML;
+
+                // Cập nhật nội dung của 3 bảng Pending, Old Completed và Canceled
+                const newPendingContent = doc.getElementById('pending-content');
+                if(newPendingContent) document.getElementById('pending-content').innerHTML = newPendingContent.innerHTML;
+                
+                const newOldContent = doc.getElementById('old-content');
+                if(newOldContent) document.getElementById('old-content').innerHTML = newOldContent.innerHTML;
+
+                const newCanceledContent = doc.getElementById('canceled-content');
+                if(newCanceledContent) document.getElementById('canceled-content').innerHTML = newCanceledContent.innerHTML;
+
+                updateTimestampText();
+            })
+            .catch(err => console.error("Lỗi AJAX cập nhật All Pending: ", err));
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        updateTimestampText(); 
+        setInterval(fetchAndUpdateTable, REFRESH_SECONDS * 1000); 
+    });
+</script>
+</body>
+</html>

@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kết Quả P2P - Chi tiết</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .table th { background-color: #f1f3f5; color: #495057; font-weight: 600; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.5px;}
+        .table td { vertical-align: middle; }
+        .badge-payment { background-color: #e9ecef; color: #495057; font-size: 0.8rem; font-weight: normal; padding: 5px 8px; border-radius: 6px; border: 1px solid #dee2e6; margin-right: 4px; display: inline-block; margin-bottom: 4px; }
+        .price-text { font-size: 1.15rem; font-weight: 700; color: #00b894; } /* Xanh lá */
+        .sell-price-text { font-size: 1.15rem; font-weight: 700; color: #ff6b6b; } /* Đỏ */
+        .advertiser-name { font-weight: 600; color: #2d3436; font-size: 1rem; margin-bottom: 2px;}
+        .advertiser-stats { font-size: 0.75rem; color: #868e96; }
+        .limit-label { font-size: 0.8rem; color: #adb5bd; margin-bottom: 2px; display: block;}
+        .limit-value { font-size: 0.9rem; color: #495057; font-weight: 500;}
+        .quantity-value { font-size: 0.95rem; font-weight: 600; color: #212529; display: block; margin-bottom: 5px;}
+        .btn-filter { font-weight: 600; padding: 10px 20px; }
+        
+        /* Hiệu ứng gạch bỏ Kẻ Phá Giá */
+        .outlier-row td {
+            text-decoration: line-through;
+            opacity: 0.6;
+            background-color: #fff9fa !important;
+        }
+        .outlier-row .badge-outlier {
+            text-decoration: none !important;
+            display: inline-block;
+            opacity: 1 !important;
+        }
+        
+        /* Loading Overlay cho AJAX */
+        .loading-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.7);
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 12px;
+            visibility: hidden;
+            opacity: 0;
+            transition: opacity 0.2s ease-in-out;
+        }
+        .is-loading .loading-overlay {
+            visibility: visible;
+            opacity: 1;
+        }
+        .is-loading #results-content {
+            pointer-events: none;
+            filter: blur(2px);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- NHÚNG THANH MENU ĐIỀU HƯỚNG CHUNG -->
+    {% include 'navbar.html' %}
+
+    <div class="container mt-2 mb-5">
+        <h2 class="mb-4">Hệ thống Auto Fetch P2P Bybit</h2>
+
+        <!-- Filter Card -->
+        <div class="card mb-4">
+            <div class="card-body p-4">
+                <h5 class="card-title mb-3 fw-bold text-secondary">🔍 Bộ Lọc Tìm Kiếm</h5>
+                <form id="filter-form" class="row g-3 align-items-end mb-3">
+                    <div class="col-md-3" id="currency-col">
+                        <label class="form-label text-muted fw-bold small">Tiền tệ</label>
+                        <select name="currency" id="currency-select" class="form-select form-select-lg shadow-sm">
+                            {% for m in markets %}
+                                <option value="{{ m }}" {% if sel_currency == m %}selected{% endif %}>{{ m }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <div class="col-md-2" id="side-col">
+                        <label class="form-label text-muted fw-bold small">Mua/Bán</label>
+                        <select name="side" id="side-select" class="form-select form-select-lg shadow-sm">
+                            <option value="1" {% if sel_side == '1' %}selected{% endif %}>🔴 Bán</option>
+                            <option value="0" {% if sel_side == '0' %}selected{% endif %}>🟢 Mua</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-5" id="payment-col">
+                        <label class="form-label text-muted fw-bold small">Cấu hình Thanh toán</label>
+                        <select name="payment" id="payment-select" class="form-select form-select-lg shadow-sm">
+                            <option value="all" {% if sel_payment == 'all' %}selected{% endif %}>-- Hiển thị tất cả --</option>
+                            {% for cfg in currency_configs %}
+                                {% set val = cfg.payments_mapped | join('|') %}
+                                {% set label = cfg.payments_mapped | join(', ') %}
+                                {% if val %}
+                                    <option value="{{ val }}" {% if sel_payment == val %}selected{% endif %}>{{ label }}</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-2" id="submit-col">
+                        <button type="submit" id="submit-btn" class="btn btn-primary btn-lg w-100 btn-filter shadow">
+                            🔄 Làm mới
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Hiển thị cấu hình lọc hệ thống -->
+                <div class="pt-3 mt-1 border-top">
+                    <span class="text-muted small fw-bold me-2">⚙️ Điều kiện lọc hệ thống:</span>
+                    {% if threshold > 0 %}
+                        <span class="badge bg-info text-dark mb-1">Biên độ Max-Min ≥ {{ threshold }} USDT</span>
+                    {% endif %}
+                    {% if min_usdt_limit > 0 %}
+                        <span class="badge bg-info text-dark mb-1">Min ≤ {{ min_usdt_limit }} USDT</span>
+                    {% endif %}
+                    {% if max_usdt_limit > 0 %}
+                        <span class="badge bg-info text-dark mb-1">Max ≥ {{ max_usdt_limit }} USDT</span>
+                    {% endif %}
+                    {% if min_execute_rate > 0 %}
+                        <span class="badge bg-info text-dark mb-1">Hoàn thành ≥ {{ min_execute_rate }}%</span>
+                    {% endif %}
+                    
+                    {% if threshold == 0 and min_usdt_limit == 0 and max_usdt_limit == 0 and min_execute_rate == 0 %}
+                        <span class="badge bg-light text-muted border mb-1">Không áp dụng (Hiển thị tất cả rác)</span>
+                    {% endif %}
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Results Card -->
+        <div class="card position-relative" id="results-card">
+            
+            <div class="loading-overlay">
+                <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+                <div class="mt-3 fw-bold text-primary" id="loading-text">Đang tải dữ liệu...</div>
+            </div>
+
+            <div id="results-content">
+                <input type="hidden" id="current-timestamp" value="{% if data.items %}{{ data.items[0].timestamp }}{% else %}empty{% endif %}">
+
+                <!-- Phần Header của Bảng -->
+                <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                    <div>
+                        <h5 class="mb-0 fw-bold">
+                            Danh Sách Các merchants 
+                            <span class="text-primary">
+                                {% if sel_side == '1' %}BÁN{% else %}MUA{% endif %} {{ sel_currency }}
+                            </span>
+                        </h5>
+                        <div class="text-muted small mt-1">
+                            Cập nhật lúc: <b class="text-dark">{% if data.items %}{{ data.items[0].timestamp }}{% else %}Chưa có dữ liệu{% endif %}</b> (UTC+7)
+                        </div>
+                    </div>
+                    <div class="text-end">
+                        <span class="badge bg-success px-3 py-2 rounded-pill d-inline-block mb-1">Đã lọc: {{ data.total }} kết quả hợp lệ</span>
+                    </div>
+                </div>
+
+                <!-- Bảng Khuyến Nghị Giá ĐỒNG NHẤT 1 LOGIC GỐC TỪ SỔ LỆNH BÁN (Hiển thị sẵn) -->
+                {% if sell_price_str and buy_price_str %}
+                <div id="suggest-price-box" class="bg-light border-bottom p-3">
+                    
+                    <h6 class="fw-bold mb-2 text-danger">🚀 Mức giá BÁN RA đề xuất {% if sel_side == '0' %}(Quét ngầm){% endif %}: <span class="fs-4">{{ sell_price_str }}</span> {{ sel_currency }} <span class="badge bg-danger text-white ms-2 shadow-sm">Dự kiến: {{ sell_target }} (Chưa lọc: Top {{ raw_sell_rank }})</span></h6>
+                    
+                    <h6 class="fw-bold mb-3 text-primary">🛒 Mức giá MUA VÀO cần thiết {% if sel_side == '1' %}(Quét ngầm){% endif %}: <span class="fs-4">{{ buy_price_str }}</span> {{ sel_currency }} <span class="badge bg-primary text-white ms-2 shadow-sm">Dự kiến: {{ buy_target }} (Chưa lọc: Top {{ raw_buy_rank }})</span> <span class="badge bg-warning text-dark ms-2 shadow-sm border border-warning" style="font-size: 0.8rem;">🔥 Lãi thực: {{ actual_margin_str }}% | Tiêu chuẩn: {{ target_margin }}%</span></h6>
+                    
+                    <p class="mb-1 small text-muted"><b>Phân tích Bán ra {% if sel_side == '0' %}(Quét ngầm){% endif %}:</b> {{ sell_reason }}</p>
+                    <p class="mb-0 small text-muted"><b>Phân tích Mua vào {% if sel_side == '1' %}(Quét ngầm){% endif %}:</b> {{ buy_reason }}</p>
+                    
+                </div>
+                {% endif %}
+                
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th class="ps-4" width="25%">Nhà Quảng Cáo</th>
+                                <th width="20%">Giá Cả</th>
+                                <th width="25%">Khả Dụng / Giới Hạn</th>
+                                <th width="30%">Phương Thức Thanh Toán</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% if data.items %}
+                                {% for row in data.items %}
+                                    {% set price_val = row.price|float %}
+                                    {% set min_usdt = (row.min_amount|float / price_val) if price_val > 0 else 0 %}
+                                    {% set max_usdt = (row.max_amount|float / price_val) if price_val > 0 else 0 %}
+                                    {% set pays = row.payments.split(',') %}
+                                    
+                                    {% set is_outlier = (loop.index0 == 0 and top1_is_outlier) %}
+
+                                <tr class="{% if is_outlier %}outlier-row{% endif %}">
+                                    <td class="ps-4">
+                                        <div class="advertiser-name">
+                                            {{ row.advertiser }}
+                                            {% if is_outlier %}
+                                                <span class="badge bg-danger ms-1 badge-outlier" style="font-size: 0.65rem;">⚠️ Đang phá giá</span>
+                                            {% endif %}
+                                        </div>
+                                        <div class="advertiser-stats">
+                                            {{ row.recent_order_num }} lệnh | Tỉ lệ: {{ row.recent_execute_rate }}%
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="{% if sel_side == '1' %}sell-price-text{% else %}price-text{% endif %}">
+                                            {{ row.price | format_num }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="quantity-value">{{ row.last_quantity | format_num(True) }} USDT</span>
+                                        <span class="limit-value text-muted d-block">{{ row.min_amount | format_num }} - {{ row.max_amount | format_num }} {{ sel_currency }}</span>
+                                        <span class="limit-value text-secondary d-block" style="font-size: 0.8rem;">≈ {{ min_usdt | format_num(True) }} - {{ max_usdt | format_num(True) }} USDT</span>
+                                    </td>
+                                    <td>
+                                        {% for p in pays %}
+                                            <span class="badge-payment">{{ p|trim }}</span>
+                                        {% endfor %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            {% else %}
+                                <tr>
+                                    <td colspan="4" class="text-center py-5 text-muted">
+                                        <h5 class="fw-normal">Không tìm thấy dữ liệu nào phù hợp.</h5>
+                                        <p class="mb-0">Vui lòng nới lỏng bộ lọc, bấm Làm mới hoặc đợi Bot quét.</p>
+                                    </td>
+                                </tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- Pagination -->
+                {% if data.pages > 1 %}
+                <div class="card-footer bg-white py-3 border-top d-flex justify-content-center">
+                    <nav aria-label="Page navigation">
+                        <ul class="pagination mb-0">
+                            <li class="page-item {% if not data.has_prev %}disabled{% endif %}">
+                                <a class="page-link" href="{{ url_for('main.results_page', currency=sel_currency, side=sel_side, payment=sel_payment, page=data.prev_num) }}">Trước</a>
+                            </li>
+                            
+                            {% for page_num in data.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                                {% if page_num %}
+                                    <li class="page-item {% if page_num == data.page %}active{% endif %}">
+                                        <a class="page-link" href="{{ url_for('main.results_page', currency=sel_currency, side=sel_side, payment=sel_payment, page=page_num) }}">{{ page_num }}</a>
+                                    </li>
+                                {% else %}
+                                    <li class="page-item disabled"><span class="page-link">...</span></li>
+                                {% endif %}
+                            {% endfor %}
+                            
+                            <li class="page-item {% if not data.has_next %}disabled{% endif %}">
+                                <a class="page-link" href="{{ url_for('main.results_page', currency=sel_currency, side=sel_side, payment=sel_payment, page=data.next_num) }}">Sau</a>
+                            </li>
+                        </ul>
+                    </nav>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- AJAX Logic -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const filterForm = document.getElementById('filter-form');
+            const currencySelect = document.getElementById('currency-select');
+            const sideSelect = document.getElementById('side-select');
+            const paymentSelect = document.getElementById('payment-select');
+            const resultsCard = document.getElementById('results-card');
+            const resultsContent = document.getElementById('results-content');
+            const loadingText = document.getElementById('loading-text');
+
+            function fetchResults(url) {
+                resultsCard.classList.add('is-loading');
+                
+                fetch(url)
+                    .then(response => response.text())
+                    .then(html => {
+                        const parser = new DOMParser();
+                        const doc = parser.parseFromString(html, 'text/html');
+                        const newContent = doc.getElementById('results-content');
+                        const newPaymentSelect = doc.getElementById('payment-select');
+                        
+                        if (newContent) {
+                            resultsContent.innerHTML = newContent.innerHTML;
+                            
+                            if (newPaymentSelect && currencySelect.dataset.changed === 'true') {
+                                paymentSelect.innerHTML = newPaymentSelect.innerHTML;
+                                currencySelect.dataset.changed = 'false';
+                            }
+                            
+                            const displayUrl = new URL(url);
+                            displayUrl.searchParams.delete('refresh');
+                            displayUrl.searchParams.delete('_t'); 
+                            window.history.pushState({}, '', displayUrl.toString());
+                            
+                            bindPagination(); 
+                        }
+                    })
+                    .catch(err => console.error("Lỗi:", err))
+                    .finally(() => {
+                        resultsCard.classList.remove('is-loading');
+                    });
+            }
+
+            function triggerUpdate(isRefresh = false, keepPage = false) {
+                const url = new URL(window.location.origin + window.location.pathname);
+                url.searchParams.set('currency', currencySelect.value);
+                url.searchParams.set('side', sideSelect.value);
+                url.searchParams.set('payment', paymentSelect.value);
+                
+                if (keepPage) {
+                    const currentPage = new URLSearchParams(window.location.search).get('page') || 1;
+                    url.searchParams.set('page', currentPage);
+                } else {
+                    url.searchParams.set('page', 1);
+                }
+                
+                url.searchParams.set('_t', Date.now());
+                
+                if (isRefresh) {
+                    url.searchParams.set('refresh', '1');
+                    loadingText.textContent = "Đang đồng bộ trực tiếp từ Bybit...";
+                } else {
+                    loadingText.textContent = "Đang lọc dữ liệu...";
+                }
+                
+                fetchResults(url.toString());
+            }
+
+            currencySelect.addEventListener('change', function() { 
+                this.dataset.changed = 'true';
+                const allOption = paymentSelect.querySelector('option[value="all"]');
+                if (allOption) allOption.selected = true;
+                triggerUpdate(false); 
+            });
+            
+            sideSelect.addEventListener('change', function() { triggerUpdate(false); });
+            paymentSelect.addEventListener('change', function() { triggerUpdate(false); });
+
+            filterForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                triggerUpdate(true);
+            });
+
+            function bindPagination() {
+                const pageLinks = resultsContent.querySelectorAll('.pagination .page-link');
+                pageLinks.forEach(link => {
+                    link.addEventListener('click', function(e) {
+                        const url = this.getAttribute('href');
+                        if (url && url !== '#') {
+                            e.preventDefault();
+                            loadingText.textContent = "Đang chuyển trang...";
+                            const pagUrl = new URL(url, window.location.origin);
+                            pagUrl.searchParams.set('_t', Date.now());
+                            fetchResults(pagUrl.toString());
+                        }
+                    });
+                });
+            }
+
+            bindPagination();
+
+            setInterval(function() {
+                const currency = currencySelect.value;
+                const side = sideSelect.value;
+                fetch(`/api/check_update?currency=${currency}&side=${side}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        const tsInput = document.getElementById('current-timestamp');
+                        if (tsInput && data.timestamp && data.timestamp !== "empty") {
+                            if (tsInput.value !== data.timestamp) {
+                                loadingText.textContent = "Cronjob vừa cập nhật, đang tải dữ liệu mới...";
+                                triggerUpdate(false, true);
+                            }
+                        }
+                    }).catch(e => {});
+            }, 10000);
+
+        });
+    </script>
+</body>
+</html>

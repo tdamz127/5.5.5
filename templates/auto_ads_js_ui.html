@@ -1,0 +1,574 @@
+<script>
+        let topMsgTimeout = null;
+        let adMsgTimeout = null;
+
+        function showTopMsg(msg, type) {
+            const container = document.getElementById('top-msg');
+            if(container) {
+                container.innerHTML = `<span class="badge bg-${type} text-white px-3 py-2 shadow-sm inline-msg-badge">${msg}</span>`;
+                if(topMsgTimeout) clearTimeout(topMsgTimeout);
+                topMsgTimeout = setTimeout(() => { container.innerHTML = ''; }, 60000); 
+            }
+        }
+
+        function showAdActionMsg(msg, type) {
+            const container = document.getElementById('ad-action-msg-0'); 
+            if(container) {
+                container.innerHTML = `<span class="badge bg-${type} text-white px-3 py-2 shadow-sm inline-msg-badge">${msg}</span>`;
+                container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if(adMsgTimeout) clearTimeout(adMsgTimeout);
+                adMsgTimeout = setTimeout(() => { container.innerHTML = ''; }, 60000); 
+            }
+        }
+
+        function showAdActionMsgDynamic(msg, type, side) {
+            const safeSide = (side !== undefined && side !== null) ? side : 0;
+            const container = document.getElementById(`ad-action-msg-${safeSide}`); 
+            if(container) {
+                container.innerHTML = `<span class="badge bg-${type} text-white px-3 py-2 shadow-sm inline-msg-badge">${msg}</span>`;
+                container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if(adMsgTimeout) clearTimeout(adMsgTimeout);
+                adMsgTimeout = setTimeout(() => { container.innerHTML = ''; }, 60000); 
+            } else {
+                alert(msg);
+            }
+        }
+
+        function togglePrefInput(type) {
+            const check = document.getElementById(`pref-has${type}`);
+            let inputId = '';
+            if (type === 'RegisterTime') inputId = 'pref-registerTimeThreshold';
+            if (type === 'OrderFinishNumber') inputId = 'pref-orderFinishNumberDay30';
+            if (type === 'CompleteRate') inputId = 'pref-completeRateDay30';
+            const input = document.getElementById(inputId);
+            if (input) input.disabled = !check.checked;
+        }
+
+        function safeSetSelect(id, val, fallback) {
+            const el = document.getElementById(id);
+            const options = Array.from(el.options).map(o => o.value);
+            if (options.includes(String(val))) el.value = String(val);
+            else el.value = fallback;
+        }
+
+        function toggleAutoCreate(configKey, isChecked) {
+            fetch('/toggle_auto_create_ajax', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ config_key: configKey, is_enabled: isChecked })
+            }).then(r => r.json())
+            .then(data => {
+                if(data.status === 'success') {
+                    showTopMsg(`✅ Đã lưu trạng thái Auto Tạo & Sửa cho ${configKey}`, 'success');
+                } else {
+                    showTopMsg('❌ Lỗi: ' + data.message, 'danger');
+                    document.getElementById(`auto-create-${configKey}`).checked = !isChecked;
+                }
+            }).catch(e => {
+                showTopMsg('❌ Lỗi mạng', 'danger');
+                document.getElementById(`auto-create-${configKey}`).checked = !isChecked;
+            });
+        }
+
+        function refreshAutoAdsAjax() {
+            const btn = document.getElementById('btn-refresh');
+            const containerData = document.getElementById('accounts-container');
+            const timeText = document.getElementById('updated-time');
+            const saveBtnContainer = document.getElementById('save-btn-container');
+
+            btn.disabled = true;
+            btn.innerHTML = '⏳ Đang đồng bộ...';
+            document.getElementById('top-msg').innerHTML = ''; 
+
+            fetch('/refresh_auto_ads_ajax', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if(data.status === 'success') {
+                        timeText.innerText = data.updated_time_str;
+                        containerData.innerHTML = data.html; 
+                        saveBtnContainer.style.display = 'block';
+                        showTopMsg('✅ Cập nhật tài khoản thành công!', 'success');
+                        if (typeof runCoreActions === 'function') {
+                            runCoreActions();
+                        }
+                    } else {
+                        showTopMsg('❌ Lỗi: ' + data.message, 'danger');
+                    }
+                })
+                .catch(err => showTopMsg('❌ Lỗi kết nối mạng!', 'danger'))
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.innerHTML = '<span id="refresh-icon">🔄</span> Làm mới ngay';
+                });
+        }
+
+        function loadAdsList() {
+            const container = document.getElementById('ads-container');
+            if (container && container.innerHTML.indexOf('table-responsive') === -1) {
+                container.innerHTML = '<div class="text-center py-5 text-primary fw-bold">Đang tải cấu hình và danh sách quảng cáo từ Bybit...</div>';
+            }
+            
+            return fetch('/get_auto_ads_list')
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') { 
+                        container.innerHTML = data.html; 
+                        
+                        const now = new Date();
+                        const dd = String(now.getDate()).padStart(2, '0');
+                        const mm = String(now.getMonth() + 1).padStart(2, '0');
+                        const yyyy = now.getFullYear();
+                        const HH = String(now.getHours()).padStart(2, '0');
+                        const MM = String(now.getMinutes()).padStart(2, '0');
+                        const SS = String(now.getSeconds()).padStart(2, '0');
+                        const timeEl = document.getElementById('updated-time');
+                        if (timeEl) timeEl.innerText = `${dd}/${mm}/${yyyy} ${HH}:${MM}:${SS}`;
+                        
+                    } else { 
+                        container.innerHTML = `<div class="text-center py-5 text-danger">Lỗi: ${data.message}</div>`; 
+                    }
+                })
+                .catch(err => { container.innerHTML = `<div class="text-center py-5 text-danger">Lỗi kết nối mạng khi tải QC.</div>`; });
+        }
+
+
+        function openSettingsModal(configKey, settingsStr) {
+            document.getElementById('config-key-input').value = configKey;
+            
+            const isSell = configKey.startsWith('1_');
+
+            // Tự động ẩn Input Số lượng, Min, Max nếu đây là Bảng Bán (side = 1)
+            ['cfg-qty', 'cfg-min', 'cfg-max'].forEach(id => {
+                let el = document.getElementById(id);
+                if (el) {
+                    let container = el.closest('.col-md-6') || el.closest('.mb-3') || el.parentElement;
+                    if (container) {
+                        container.style.display = isSell ? 'none' : '';
+                    }
+                }
+            });
+
+            try {
+                const settings = JSON.parse(settingsStr);
+                document.getElementById('cfg-qty').value = settings.qty_usdt || 2000;
+                document.getElementById('cfg-min').value = settings.min_usdt || 50;
+                document.getElementById('cfg-max').value = settings.max_usdt || 2000;
+                document.getElementById('cfg-remark').value = settings.remark || '';
+                
+                // Khóa cứng thời gian thanh toán là 30 phút
+                let periodEl = document.getElementById('cfg-period');
+                if (periodEl) {
+                    periodEl.value = "30";
+                    periodEl.disabled = true;
+                }
+                
+                const pref = settings.tradingPreferenceSet || {};
+                
+                // Khóa cứng KYC, Email, Mobile
+                ['pref-isKyc', 'pref-isEmail', 'pref-isMobile'].forEach(id => {
+                    let el = document.getElementById(id);
+                    if(el) {
+                        el.checked = true;
+                        el.disabled = true; // Không cho phép thao tác
+                    }
+                });
+
+                document.getElementById('pref-hasUnPostAd').checked = pref.hasUnPostAd == 1;
+                
+                document.getElementById('pref-hasRegisterTime').checked = pref.hasRegisterTime == 1;
+                safeSetSelect('pref-registerTimeThreshold', pref.registerTimeThreshold, "15");
+                togglePrefInput('RegisterTime');
+                
+                document.getElementById('pref-hasOrderFinishNumber').checked = pref.hasOrderFinishNumberDay30 == 1;
+                safeSetSelect('pref-orderFinishNumberDay30', pref.orderFinishNumberDay30, "5");
+                togglePrefInput('OrderFinishNumber');
+                
+                document.getElementById('pref-hasCompleteRate').checked = pref.hasCompleteRateDay30 == 1;
+                safeSetSelect('pref-completeRateDay30', pref.completeRateDay30, "50");
+                togglePrefInput('CompleteRate');
+
+            } catch(e) {}
+            const modalInstance = new bootstrap.Modal(document.getElementById('adConfigModal'));
+            modalInstance.show();
+        }
+
+        function saveAdConfig() {
+            const configKey = document.getElementById('config-key-input').value;
+            const isSell = configKey.startsWith('1_');
+            
+            const prefObj = {
+                isKyc: "1", isEmail: "1", isMobile: "1",
+                hasUnPostAd: document.getElementById('pref-hasUnPostAd').checked ? "1" : "0",
+                hasRegisterTime: document.getElementById('pref-hasRegisterTime').checked ? "1" : "0",
+                registerTimeThreshold: document.getElementById('pref-registerTimeThreshold').value,
+                hasOrderFinishNumberDay30: document.getElementById('pref-hasOrderFinishNumber').checked ? "1" : "0",
+                orderFinishNumberDay30: document.getElementById('pref-orderFinishNumberDay30').value,
+                hasCompleteRateDay30: document.getElementById('pref-hasCompleteRate').checked ? "1" : "0",
+                completeRateDay30: document.getElementById('pref-completeRateDay30').value
+            };
+
+            // Nếu là cấu hình BÁN thì nhét "0" vào Min, Max, Qty để lưu DB cho có định dạng nhưng không bao giờ sử dụng
+            const payload = {
+                config_key: configKey,
+                settings: {
+                    qty_usdt: isSell ? "0" : document.getElementById('cfg-qty').value,
+                    min_usdt: isSell ? "0" : document.getElementById('cfg-min').value,
+                    max_usdt: isSell ? "0" : document.getElementById('cfg-max').value,
+                    paymentPeriod: "30",
+                    remark: document.getElementById('cfg-remark').value,
+                    tradingPreferenceSet: prefObj
+                }
+            };
+
+            const btn = document.getElementById('btn-save-config');
+            btn.innerHTML = '⏳ Đang lưu...'; btn.disabled = true;
+
+            fetch('/save_ad_settings_ajax', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) })
+            .then(res => res.json())
+            .then(data => {
+                if(data.status === 'success') {
+                    showTopMsg(data.message, 'success');
+                    bootstrap.Modal.getInstance(document.getElementById('adConfigModal')).hide();
+                    
+                    if (typeof runCoreActions === 'function') {
+                        runCoreActions();
+                    }
+                } else alert('Lỗi: ' + data.message);
+            })
+            .catch(err => alert("Lỗi mạng"))
+            .finally(() => { btn.innerHTML = 'Lưu cấu hình'; btn.disabled = false; });
+        }
+
+        function showAdDetails(remark, period, prefStr) {
+            document.getElementById('detail-period').innerText = period || '30';
+            document.getElementById('detail-remark').innerText = remark || '(Không có ghi chú)';
+            
+            let pref = {};
+            try { pref = JSON.parse(prefStr); } catch(e) {}
+            
+            let isKyc = (pref.isKyc == 1 || pref.isKyc === undefined);
+            let isEmail = (pref.isEmail == 1 || pref.isEmail === undefined);
+            let isMobile = (pref.isMobile == 1 || pref.isMobile === undefined);
+            
+            let html = `
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="locked-setting mb-3 border-bottom pb-2">
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" disabled ${isKyc ? "checked" : ""}>
+                                <label class="form-check-label fw-bold text-danger">Yêu cầu KYC 🔒</label>
+                            </div>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" disabled ${isEmail ? "checked" : ""}>
+                                <label class="form-check-label fw-bold text-danger">Yêu cầu Email 🔒</label>
+                            </div>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" disabled ${isMobile ? "checked" : ""}>
+                                <label class="form-check-label fw-bold text-danger">Yêu cầu SĐT 🔒</label>
+                            </div>
+                        </div>
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" disabled ${pref.hasUnPostAd == 1 ? "checked" : ""}>
+                            <label class="form-check-label fw-bold">Chỉ GD với người không có QC</label>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" disabled ${pref.hasRegisterTime == 1 ? "checked" : ""}>
+                            <label class="form-check-label fw-bold">Yêu cầu số ngày Đăng ký ${pref.hasRegisterTime == 1 ? `(<span class="text-primary">${pref.registerTimeThreshold || 0} ngày</span>)` : ''}</label>
+                        </div>
+                        <div class="form-check form-switch mb-1 mt-3">
+                            <input class="form-check-input" type="checkbox" disabled ${pref.hasOrderFinishNumberDay30 == 1 ? "checked" : ""}>
+                            <label class="form-check-label fw-bold">Yêu cầu số GD (30 ngày) ${pref.hasOrderFinishNumberDay30 == 1 ? `(<span class="text-primary">${pref.orderFinishNumberDay30 || 0} lần</span>)` : ''}</label>
+                        </div>
+                        <div class="form-check form-switch mb-1 mt-3">
+                            <input class="form-check-input" type="checkbox" disabled ${pref.hasCompleteRateDay30 == 1 ? "checked" : ""}>
+                            <label class="form-check-label fw-bold">Yêu cầu Tỷ lệ HT (30 ngày) ${pref.hasCompleteRateDay30 == 1 ? `(<span class="text-primary">${pref.completeRateDay30 || 0}%</span>)` : ''}</label>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            document.getElementById('detail-pref-container').innerHTML = html;
+            new bootstrap.Modal(document.getElementById('adDetailsModal')).show();
+        }
+
+        function getActiveSellFiats() {
+            let activeSellFiats = [];
+            document.querySelectorAll('tr').forEach(tr => {
+                if (tr.hasAttribute('data-ad-id') && tr.innerHTML.includes('>Bán</span>')) {
+                    let limitMatch = tr.innerHTML.match(/>\s*[\d,\.]+\s*-\s*([\d,\.]+)\s*</);
+                    if (limitMatch) activeSellFiats.push(parseFloat(limitMatch[1].replace(/,/g, '')));
+                }
+                if (tr.innerHTML.includes('⏳ Đơn Pending')) {
+                    let isSellOrder = false;
+                    let tb = tr.closest('tbody');
+                    if (tb) {
+                        if (tb.id.startsWith('tbody-1-')) isSellOrder = true;
+                        else if (tb.id === 'tbody-unmatched') {
+                            let prev = tr.previousElementSibling;
+                            while(prev && !prev.hasAttribute('data-ad-id')) prev = prev.previousElementSibling;
+                            if (prev && prev.innerHTML.includes('>Bán</span>')) isSellOrder = true;
+                        }
+                    }
+                    if (isSellOrder) {
+                        let fMatch = tr.innerHTML.match(/class="text-danger fw-bold fs-6">([\d,\.]+)\s*<span/);
+                        if (fMatch) activeSellFiats.push(parseFloat(fMatch[1].replace(/,/g, '')));
+                    }
+                }
+            });
+            return activeSellFiats;
+        }
+
+        function showBootstrapConfirm(title, message, onConfirm) {
+            let existingModal = document.getElementById('customConfirmModal');
+            if (existingModal) { existingModal.remove(); }
+
+            const modalHtml = `
+                <div class="modal fade" id="customConfirmModal" tabindex="-1" aria-hidden="true">
+                  <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content shadow-lg border-0">
+                      <div class="modal-header bg-warning text-dark border-bottom-0 pb-1">
+                        <h6 class="modal-title fw-bold">🚀 ${title}</h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                      </div>
+                      <div class="modal-body text-center pt-4 pb-4" style="font-size: 1.05rem;">
+                        ${message.replace(/\n/g, '<br>')}
+                      </div>
+                      <div class="modal-footer border-top-0 justify-content-center pb-4">
+                        <button type="button" class="btn btn-secondary px-4 me-2" data-bs-dismiss="modal">Hủy bỏ</button>
+                        <button type="button" class="btn btn-danger px-4 fw-bold shadow-sm" id="customConfirmBtn">Xác nhận Tạo</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+            const modalEl = document.getElementById('customConfirmModal');
+            const bsModal = new bootstrap.Modal(modalEl);
+            
+            document.getElementById('customConfirmBtn').addEventListener('click', function() {
+                bsModal.hide();
+                onConfirm();
+            });
+            
+            bsModal.show();
+            modalEl.addEventListener('hidden.bs.modal', () => { modalEl.remove(); });
+        }
+
+        function setTbodyLoading(tbody) {
+            if (tbody) {
+                tbody.style.opacity = '0.4';
+                tbody.style.filter = 'blur(1px)';
+                tbody.style.pointerEvents = 'none'; // Vô hiệu hóa click chuột
+                tbody.style.transition = 'all 0.3s ease-in-out';
+            }
+        }
+            function createAd(btn) {
+                const fiat = btn.getAttribute('data-fiat');
+                const priceStr = btn.getAttribute('data-price');
+                const paymentsList = JSON.parse(btn.getAttribute('data-pays') || "[]");
+                const pendingUsdt = parseFloat(btn.getAttribute('data-pending-usdt') || 0);
+                
+                const originalText = btn.innerHTML;
+                btn.innerHTML = '⏳...';
+                btn.disabled = true;
+                
+                if (typeof addLog === 'function') {
+                    addLog(`🚀 Bắt đầu lệnh Tạo QC Mua ${fiat} (Giá: ${priceStr})...`, "info");
+                }
+                
+                fetch('/create_p2p_ad_ajax', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fiat: fiat, price: priceStr, payments: paymentsList, pending_usdt: pendingUsdt })
+                }).then(r => r.json()).then(data => {
+                    
+                    // Đổ log lên Terminal
+                    if (data.logs && data.logs.length > 0) {
+                        data.logs.forEach(logTxt => {
+                            let type = "info";
+                            if (logTxt.includes("✅")) type = "success";
+                            if (logTxt.includes("❌")) type = "error";
+                            if (logTxt.includes("⚠️")) type = "warn";
+                            if (typeof addLog === 'function') addLog(logTxt, type);
+                        });
+                    } else if (data.message) {
+                        if (typeof addLog === 'function') addLog(data.message, data.status === 'success' ? 'success' : 'error');
+                    }
+                    
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    
+                    if (data.status === 'success') {
+                        // LÀM MỜ RIÊNG CẤU HÌNH ĐANG TẠO
+                        setTbodyLoading(btn.closest('tbody'));
+                        
+                        // Chờ 3.5 giây cho Bybit xử lý xong dữ liệu rồi mới fetch lại bảng
+                        setTimeout(() => {
+                            if (typeof loadAdsList === 'function') {
+                                loadAdsList();
+                            }
+                        }, 3500);
+                    }
+                }).catch(e => {
+                    if (typeof addLog === 'function') {
+                        addLog(`❌ Lỗi kết nối mạng tới Server khi tạo QC ${fiat}!`, "error");
+                    }
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                });
+            }
+
+        function createSellAdForConfirmed(btn) {
+            const configKey = btn.getAttribute('data-config');
+            const fiat = btn.getAttribute('data-fiat');
+            const priceStr = btn.getAttribute('data-price');
+            const paymentsList = JSON.parse(btn.getAttribute('data-pays'));
+            const idx = btn.getAttribute('data-idx');
+            
+            const showMsg = (text, type='danger') => {
+                const container = document.getElementById('ad-action-msg-1');
+                if (container) {
+                    let shortText = text.replace("✅ KẾT QUẢ TẠO QC BÁN:\n\n", "").replace(/\n/g, ' | ');
+                    container.innerHTML = `<span class="badge bg-${type} text-white px-3 py-2 shadow-sm inline-msg-badge">${shortText}</span>`;
+                    container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setTimeout(() => { container.innerHTML = ''; }, 10000); 
+                } else {
+                    alert(text); 
+                }
+            };
+
+            if (!priceStr || priceStr === '0' || priceStr === 'N/A') {
+                showMsg('❌ Lỗi: Bảng giá WordPress chưa trả về giá Bán hợp lệ.', 'danger'); return;
+            }
+
+            const tbodyBuyId = `tbody-0-${idx}`; 
+            const tbodyBuy = document.getElementById(tbodyBuyId);
+            
+            if (!tbodyBuy) {
+                showMsg('❌ Lỗi phần mềm: Không tìm thấy bảng cấu hình Mua tương ứng.', 'danger'); return;
+            }
+            
+            let targetOrders = [];
+            let activeSellFiats = getActiveSellFiats(); 
+
+            const rows = tbodyBuy.querySelectorAll('tr');
+            
+            rows.forEach(tr => {
+                const html = tr.innerHTML;
+                if (html.includes('⏳ Đơn Pending') && html.includes('✅ Đã xác nhận')) {
+                    const idMatch = html.match(/class="font-monospace[^>]*>(\d+)</);
+                    const fiatMatch = html.match(/class="text-danger fw-bold fs-6">([\d,\.]+)\s*<span/);
+                    
+                    if (idMatch && fiatMatch) {
+                        let buyFiatAmt = parseFloat(fiatMatch[1].replace(/,/g, ''));
+                        let isDuplicate = activeSellFiats.some(sellAmt => Math.abs(sellAmt - buyFiatAmt) < 0.01);
+                        
+                        if (!isDuplicate) {
+                            targetOrders.push({
+                                order_id: idMatch[1],
+                                fiat_amt: buyFiatAmt
+                            });
+                            activeSellFiats.push(buyFiatAmt); 
+                        }
+                    }
+                }
+            });
+            
+            if (targetOrders.length === 0) {
+                showMsg('⚠️ Không có đơn Mua nào đủ điều kiện cần tạo Bán! (Hoặc đã tạo / đang pending bên Bán)', 'warning');
+                return;
+            }
+            
+            const confirmMsg = `Phát hiện <strong>${targetOrders.length}</strong> đơn Mua hợp lệ chưa có Ad Bán.<br>Tiến hành tạo QC Bán với mức giá: <strong class="text-danger">${priceStr} ${fiat}</strong>?`;
+            
+            showBootstrapConfirm("Xác nhận tạo Quảng cáo Bán", confirmMsg, () => {
+                const originalText = btn.innerHTML;
+                btn.innerHTML = '⏳ Đang xử lý...'; 
+                btn.disabled = true;
+                
+                fetch('/api/create_sell_ads_for_confirmed', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ config_key: configKey, fiat: fiat, price: priceStr, payments: paymentsList, orders: targetOrders })
+                }).then(r => r.json()).then(data => {
+                    if(data.status === 'success'){
+                        showMsg("✅ QC Bán đã được tạo! Đang đợi đồng bộ...", 'success');
+                        setTimeout(() => { 
+                            if (typeof loadAdsList === 'function') {
+                                loadAdsList();
+                            } else if (typeof loadAdsListSilent === 'function') {
+                                loadAdsListSilent();
+                            }
+                        }, 4000);
+                    } else {
+                        showMsg('❌ Lỗi từ Server: ' + data.message, 'danger');
+                    }
+                    btn.innerHTML = originalText; btn.disabled = false;
+                }).catch(e => {
+                    showMsg('❌ Lỗi kết nối mạng tới Server Bot.', 'danger');
+                    btn.innerHTML = originalText; btn.disabled = false;
+                });
+            });
+        }
+
+        let targetDeleteBtn = null; let targetDeleteItemId = null; let targetDeleteEmail = null; let targetDeleteSide = 0;
+        
+        function removeAd(btn, itemId, email, side) {
+            targetDeleteBtn = btn; targetDeleteItemId = itemId; targetDeleteEmail = email; 
+            targetDeleteSide = (side !== undefined) ? side : 0; 
+            
+            document.getElementById('delete-modal-body').innerHTML = `Bạn có chắc chắn muốn xóa quảng cáo ID: <strong class="text-danger">${itemId}</strong> của tài khoản <strong>${email}</strong> không?`;
+            new bootstrap.Modal(document.getElementById('deleteConfirmModal')).show();
+        }
+
+        document.addEventListener("DOMContentLoaded", function() {
+            if (typeof initAllAutoTimers === 'function') initAllAutoTimers();
+
+            document.getElementById('btn-confirm-delete').addEventListener('click', function() {
+                bootstrap.Modal.getInstance(document.getElementById('deleteConfirmModal')).hide();
+                if(!targetDeleteBtn) return;
+                const btn = targetDeleteBtn; 
+                const originalHtml = btn.innerHTML; 
+                btn.innerHTML = '⏳'; 
+                btn.disabled = true;
+
+                if (typeof addLog === 'function') {
+                    addLog(`🗑️ Bắt đầu lệnh Xóa QC ${targetDeleteItemId} (Acc ${targetDeleteEmail})...`, "warn");
+                }
+
+                fetch('/remove_p2p_ad_ajax', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: targetDeleteItemId, email: targetDeleteEmail }) })
+                .then(res => res.json()).then(data => {
+                    if (data.status === 'success') {
+                        if (typeof addLog === 'function') {
+                            addLog(`✅ Đã xóa thành công QC ${targetDeleteItemId} (Acc ${targetDeleteEmail})!`, "success");
+                        }
+                        
+                        let oldTitleMsg = document.getElementById(`ad-action-msg-${targetDeleteSide}`);
+                        if (oldTitleMsg) oldTitleMsg.innerHTML = '';
+
+                        // LÀM MỜ RIÊNG CẤU HÌNH ĐANG XÓA
+                        setTbodyLoading(btn.closest('tbody'));
+                        
+                        // Chờ 3.5 giây cho Bybit xử lý xong dữ liệu rồi mới fetch lại bảng
+                        setTimeout(() => {
+                            if (typeof loadAdsList === 'function') {
+                                loadAdsList();
+                            }
+                        }, 3500);
+
+                    } else {                         if (typeof addLog === 'function') {
+                            addLog(`❌ Lỗi xóa QC ${targetDeleteItemId} (Acc ${targetDeleteEmail}): ${data.message}`, "error");
+                        }
+                        btn.innerHTML = originalHtml; btn.disabled = false; 
+                    }
+                }).catch(err => { 
+                    if (typeof addLog === 'function') {
+                        addLog(`❌ Ngoại lệ mạng khi xóa QC ${targetDeleteItemId} (Acc ${targetDeleteEmail})`, "error");
+                    }
+                    btn.innerHTML = originalHtml; btn.disabled = false; 
+                });
+            });
+        });
+</script>

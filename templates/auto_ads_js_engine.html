@@ -1,0 +1,475 @@
+<script>
+    let uiTimer = null;
+    let configTimers = {}; // Lưu trữ timer độc lập cho từng cấu hình
+
+    function showBootstrapConfirm(title, message, onConfirm) {
+        let existingModal = document.getElementById('customConfirmModal');
+        if (existingModal) { existingModal.remove(); }
+
+        const modalHtml = `
+            <div class="modal fade" id="customConfirmModal" tabindex="-1" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content shadow-lg border-0">
+                  <div class="modal-header bg-warning text-dark border-bottom-0 pb-1">
+                    <h6 class="modal-title fw-bold">🚀 ${title}</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                  </div>
+                  <div class="modal-body text-center pt-4 pb-4" style="font-size: 1.05rem;">
+                    ${message.replace(/\n/g, '<br>')}
+                  </div>
+                  <div class="modal-footer border-top-0 justify-content-center pb-4">
+                    <button type="button" class="btn btn-secondary px-4 me-2" data-bs-dismiss="modal">Hủy bỏ</button>
+                    <button type="button" class="btn btn-danger px-4 fw-bold shadow-sm" id="customConfirmBtn">Xác nhận Tạo</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+        `;
+        document.body.insertAdjacentHTML('beforeend', modalHtml);
+        const modalEl = document.getElementById('customConfirmModal');
+        const bsModal = new bootstrap.Modal(modalEl);
+        
+        document.getElementById('customConfirmBtn').addEventListener('click', function() {
+            bsModal.hide();
+            onConfirm();
+        });
+        
+        bsModal.show();
+        modalEl.addEventListener('hidden.bs.modal', () => { modalEl.remove(); });
+    }
+
+    function getActiveSellFiats() {
+        let activeSellFiats = [];
+        document.querySelectorAll('tr').forEach(tr => {
+            if (tr.hasAttribute('data-ad-id') && tr.innerHTML.includes('>Bán</span>')) {
+                let limitMatch = tr.innerHTML.match(/>\s*[\d,\.]+\s*-\s*([\d,\.]+)\s*</);
+                if (limitMatch) activeSellFiats.push(parseFloat(limitMatch[1].replace(/,/g, '')));
+            }
+            if (tr.innerHTML.includes('⏳ Đơn Pending')) {
+                let isSellOrder = false;
+                let tb = tr.closest('tbody');
+                if (tb) {
+                    if (tb.id.startsWith('tbody-1-')) isSellOrder = true;
+                    else if (tb.id === 'tbody-unmatched') {
+                        let prev = tr.previousElementSibling;
+                        while(prev && !prev.hasAttribute('data-ad-id')) prev = prev.previousElementSibling;
+                        if (prev && prev.innerHTML.includes('>Bán</span>')) isSellOrder = true;
+                    }
+                }
+                if (isSellOrder) {
+                    let fMatch = tr.innerHTML.match(/class="text-danger fw-bold fs-6">([\d,\.]+)\s*<span/);
+                    if (fMatch) activeSellFiats.push(parseFloat(fMatch[1].replace(/,/g, '')));
+                }
+            }
+        });
+        return activeSellFiats;
+    }
+
+    function setupUITimer() {
+        if (uiTimer) clearInterval(uiTimer);
+        let val = parseInt(document.getElementById('uiRefreshInterval').value);
+        if (isNaN(val) || val < 10) {
+            val = 10;
+            document.getElementById('uiRefreshInterval').value = 10;
+        }
+        uiTimer = setInterval(() => {
+            loadAdsListSilent(); 
+        }, val * 1000);
+    }
+
+    async function loadAdsListSilent() {
+        const icon = document.getElementById('ads-refresh-icon');
+        if (icon) icon.innerText = '⏳';
+        
+        if (typeof loadAdsList === 'function') {
+            await loadAdsList();
+        }
+        
+        if (icon) icon.innerText = '🔄';
+    }
+
+    document.getElementById('uiRefreshInterval').addEventListener('change', function() {
+        let val = parseInt(this.value);
+        if (isNaN(val) || val < 10) {
+            this.value = 10;
+            alert(`Thời gian tải lại DS QC & Đơn tối thiểu là 10 giây!`);
+        }
+        setupUITimer();
+        if (typeof showTopMsg === 'function') showTopMsg(`🔄 Đã cập nhật chu kỳ Tải giao diện thành ${this.value} giây/lần.`, 'secondary');
+    });
+
+    // Hàm đã được cập nhật thành async/await
+    async function initAllAutoTimers() {
+        // Cú pháp await này ép JavaScript chờ tải xong Bảng QC rồi mới chạy lệnh xuống dưới
+        await loadAdsListSilent();
+        
+        setupUITimer();
+        
+        // Khởi tạo timer độc lập cho từng cấu hình sửa giá đang BẬT
+        document.querySelectorAll('input[id^="auto-create-"]').forEach(el => {
+            if (el.checked) {
+                let configKey = el.id.replace('auto-create-', '');
+                startConfigTimer(configKey);
+            }
+        });
+        
+        // In dòng thông báo thành công ra Log box để bạn biết JS đã load hoàn thành
+        addLog("✅ Giao diện đã tải xong. Đã quét và kích hoạt các bộ đếm Auto Sửa giá.", "success");
+    }
+
+    function startConfigTimer(configKey) {
+        if (configTimers[configKey]) clearInterval(configTimers[configKey]);
+        let el = document.getElementById(`auto-create-${configKey}`);
+        if (!el || !el.checked) return;
+        
+        let intervalInput = document.getElementById(`auto-interval-${configKey}`);
+        let minutes = parseInt(intervalInput ? intervalInput.value : 5);
+        if (isNaN(minutes) || minutes < 1) minutes = 1;
+        
+        runAutoUpdateSingleConfig(configKey);
+        
+        configTimers[configKey] = setInterval(() => {
+            runAutoUpdateSingleConfig(configKey);
+        }, minutes * 60 * 1000);
+    }
+
+    function toggleAutoUpdate(configKey, isChecked) {
+        fetch('/toggle_auto_create_ajax', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({config_key: configKey, is_enabled: isChecked})
+        });
+        
+        if (isChecked) {
+            addLog(`🟢 Đã BẬT Auto Sửa Giá cho cấu hình ${configKey}`, "success");
+            startConfigTimer(configKey);
+        } else {
+            if (configTimers[configKey]) clearInterval(configTimers[configKey]);
+            addLog(`⏸️ Đã TẮT Auto Sửa Giá cho cấu hình ${configKey}`, "warn");
+        }
+    }
+
+    function changeAutoInterval(configKey, minutes) {
+        minutes = parseInt(minutes);
+        if (isNaN(minutes) || minutes < 1) {
+            minutes = 1;
+            document.getElementById(`auto-interval-${configKey}`).value = 1;
+        }
+        fetch('/update_auto_interval_ajax', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({config_key: configKey, interval: minutes})
+        });
+        addLog(`⏳ Cập nhật chu kỳ Sửa Giá cấu hình ${configKey} thành ${minutes} phút.`, "info");
+        
+        startConfigTimer(configKey);
+    }
+
+    function addLog(msg, type = "info") {
+        const logBox = document.getElementById('autoUpdateLiveLogs');
+        if(!logBox) return;
+        const timeStr = new Date().toLocaleTimeString('vi-VN');
+        const div = document.createElement('div');
+        div.className = `log-${type}`;
+        div.innerText = `[${timeStr}] ${msg}`;
+        logBox.appendChild(div);
+        logBox.scrollTop = logBox.scrollHeight;
+        
+        while(logBox.childElementCount > 100) {
+            logBox.removeChild(logBox.firstChild);
+        }
+    }
+
+    function updatePriceInDOM(adId, newPriceStr, fiat) {
+        const container = document.getElementById('ads-container');
+        if (!container) return;
+        
+        let parts = String(newPriceStr).split('.');
+        parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        let formattedPrice = parts.join('.');
+
+        const tds = container.getElementsByTagName('td');
+        for (let td of tds) {
+            if (td.textContent.trim() === String(adId)) {
+                const priceTd = td.nextElementSibling?.nextElementSibling;
+                if (priceTd) {
+                    priceTd.innerHTML = `${formattedPrice} <span class="text-muted" style="font-size:0.8rem">${fiat}</span>`;
+                    priceTd.classList.remove('new-row-flash');
+                    void priceTd.offsetWidth; 
+                    priceTd.classList.add('new-row-flash');
+                }
+                break;
+            }
+        }
+    }
+
+    function getBestPriceConfig(pricesData, adFiat, adPaymentsStr) {
+        let candidates = pricesData.filter(p => p.currency === adFiat);
+        if(candidates.length === 0) return null;
+        if(candidates.length === 1) return candidates[0];
+
+        let adPaysArr = (adPaymentsStr || "").split(',').map(s => s.trim().toLowerCase()).filter(s => s !== "");
+        let bestMatch = null;
+        let maxOverlap = 0;
+
+        for(let cand of candidates) {
+            let candPaysArr = (cand.payments || []).map(s => s.trim().toLowerCase());
+            let adPaysSorted = [...adPaysArr].sort().join(',');
+            let candPaysSorted = [...candPaysArr].sort().join(',');
+            if(adPaysSorted === candPaysSorted && candPaysSorted !== "") return cand;
+
+            let overlap = candPaysArr.filter(p => adPaysArr.includes(p)).length;
+            if(overlap > maxOverlap) {
+                maxOverlap = overlap;
+                bestMatch = cand;
+            }
+        }
+        if(bestMatch) return bestMatch;
+        return candidates.reduce((min, cur) => parseFloat(cur.buy_price_raw) < parseFloat(min.buy_price_raw) ? cur : min);
+    }
+
+    async function runAutoUpdateSingleConfig(configKey) {
+        const groupName = document.getElementById('currentGroupNameTag')?.getAttribute('data-group');
+        if(!groupName) return;
+
+        try {
+            const [priceRes, adsRes] = await Promise.all([
+                fetch('/api/prices').then(r => r.json()),
+                fetch(`/api/fetch_group_ads?group=${groupName}`).then(r => r.json())
+            ]);
+
+            if (priceRes.status !== 'success' || adsRes.status !== 'success') {
+                throw new Error("Không thể lấy dữ liệu Giá hoặc Ads.");
+            }
+
+            const prices = priceRes.data || [];
+            const ads = adsRes.ads || [];
+            let adsToUpdate = [];
+
+            const toggleInput = document.getElementById(`auto-create-${configKey}`);
+            if (!toggleInput || !toggleInput.checked) return;
+            
+            const tbody = toggleInput.closest('td').closest('tbody');
+            if (!tbody) return;
+
+            const adRows = tbody.querySelectorAll('tr[data-ad-id]');
+            const validAdIds = Array.from(adRows).map(tr => tr.getAttribute('data-ad-id'));
+
+            ads.forEach(ad => {
+                if (String(ad.side) === "0" && String(ad.status) === "10" && validAdIds.includes(String(ad.id))) {
+                    let matchedPriceObj = getBestPriceConfig(prices, ad.currencyId, ad.mapped_payments_str);
+                    
+                        if (matchedPriceObj) {
+                        let rawAdPrice = parseFloat(ad.price);
+                        let rawRefPrice = parseFloat(matchedPriceObj.buy_price_raw);
+                        
+                        let isPriceDiff = (!isNaN(rawRefPrice) && rawRefPrice > 0 && Math.abs(rawAdPrice - rawRefPrice) > 0.000001);
+
+                        if (isPriceDiff) {
+                            adsToUpdate.push({ 
+                                ad: ad, newPrice: rawRefPrice, newQty: parseFloat(ad.lastQuantity), reason: "Lệch giá"
+                            }); 
+                        }
+                    }
+                }
+            });
+
+            if (adsToUpdate.length > 0) {
+                addLog(`🔥 [${configKey}] Phát hiện ${adsToUpdate.length} QC Mua bị lệch giá. Đang sửa...`, "warn");
+                await executeAdUpdatesConcurrently(adsToUpdate);
+            }
+        } catch (err) {
+            addLog(`❌ [${configKey}] Lỗi khi chạy vòng lặp Sửa Giá: ${err.message}`, "error");
+        }
+    }
+
+    async function executeAdUpdatesConcurrently(adsToUpdate) {
+        let updatePromises = adsToUpdate.map(async (item) => {
+            const adId = item.ad.id; const email = item.ad.account_email;
+            const newPriceRaw = item.newPrice; const newQtyRaw = item.newQty; const fiat = item.ad.currencyId || item.ad.fiat;
+
+            try {
+                addLog(`[${email}] Bắt đầu request update giá QC ${adId}...`, "info");
+                const infoRes = await fetch('/api/get_ad_info', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ itemId: adId, email: email })
+                }).then(r => r.json());
+
+                if (infoRes.ret_code === 0 && infoRes.result) {
+                    const d = infoRes.result;
+                    let currencyScale = 2;
+                    if (d.symbolInfo && d.symbolInfo.currency && typeof d.symbolInfo.currency.scale !== 'undefined') {
+                        currencyScale = d.symbolInfo.currency.scale;
+                    } else if (String(d.price).includes('.')) {
+                        currencyScale = String(d.price).split('.')[1].length;
+                    }
+                    let finalNewPriceStr = Number(newPriceRaw).toFixed(currencyScale);
+
+                    let pIds = ["-1"]; 
+                    if (d.paymentTerms && d.paymentTerms.length > 0) { pIds = d.paymentTerms.map(t => String(t.id)); } 
+                    else if (d.payments && d.payments.length > 0) { pIds = d.payments.map(String); }
+
+                    const pref = d.tradingPreferenceSet || {};
+                    const payload = {
+                        id: String(d.id), actionType: "MODIFY", priceType: String(d.priceType || "0"),
+                        premium: String(d.premium || ""), price: finalNewPriceStr,
+                        minAmount: String(d.minAmount), maxAmount: String(d.maxAmount), remark: d.remark || "",
+                        tradingPreferenceSet: {
+                            isKyc: String(pref.isKyc || 0), isEmail: String(pref.isEmail || 0), isMobile: String(pref.isMobile || 0),
+                            hasUnPostAd: String(pref.hasUnPostAd || 0), hasRegisterTime: String(pref.hasRegisterTime || 0),
+                            registerTimeThreshold: String(pref.registerTimeThreshold || 0),
+                            hasOrderFinishNumberDay30: String(pref.hasOrderFinishNumberDay30 || 0),
+                            orderFinishNumberDay30: String(pref.orderFinishNumberDay30 || 0),
+                            hasCompleteRateDay30: String(pref.hasCompleteRateDay30 || 0), completeRateDay30: String(pref.completeRateDay30 || 0),
+                            hasNationalLimit: String(pref.hasNationalLimit || 0), nationalLimit: pref.nationalLimit || ""
+                        },
+                        paymentIds: pIds, quantity: String(newQtyRaw), paymentPeriod: String(d.paymentPeriod || "15")
+                    };
+                    
+                    const updateRes = await fetch('/api/update_ad_info', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: email, payload: payload })
+                    }).then(r => r.json());
+
+                    if (updateRes.ret_code === 0 || updateRes.retCode === 0) {
+                        addLog(`✅ [${email}] Sửa giá Ad ${adId} thành công (Giá mới: ${finalNewPriceStr})!`, "success");
+                        updatePriceInDOM(adId, finalNewPriceStr, fiat);
+                    } else {
+                        addLog(`❌ [${email}] Bybit Từ chối sửa giá Ad ${adId}: ${updateRes.ret_msg || updateRes.retCode}`, "error");
+                    }
+                } else {
+                    addLog(`❌ [${email}] Lỗi tải chi tiết gốc Ad ${adId}: ${infoRes.ret_msg || "Unknown"}`, "error");
+                }
+            } catch(e) {
+                addLog(`❌ [${email}] Ngoại lệ mạng sửa Ad ${adId}: ${e.message}`, "error");
+            }
+        });
+        await Promise.all(updatePromises);
+    }
+
+    function assignOrder(orderId, fiat, fiatAmt, tokenAmt, accountEmail, accountGroup, selectId, btn) {
+        const selectEl = document.getElementById(selectId);
+        const groupName = selectEl.value;
+        if (!groupName) { alert("⚠️ Vui lòng chọn một nhóm trước khi bắn đơn!"); return; }
+
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '⏳ Đang lưu...'; btn.disabled = true;
+
+        fetch('/assign_p2p_order_ajax', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                order_id: orderId, fiat: fiat, fiat_amt: fiatAmt, token_amt: tokenAmt,
+                group_name: groupName, account_email: accountEmail, account_group: accountGroup
+            })
+        }).then(res => res.json()).then(data => {
+            if (data.status === 'success') {
+                if (typeof showTopMsg === 'function') showTopMsg(`✅ ${data.message}`, 'success');
+                else alert(`✅ ${data.message}`);
+                btn.innerHTML = '✓ Đã Gán'; btn.classList.replace('btn-primary', 'btn-success');
+                setTimeout(() => { btn.innerHTML = 'Lưu / Gán'; btn.disabled = false; btn.classList.replace('btn-success', 'btn-primary'); }, 3000);
+            } else {
+                alert("❌ Lỗi: " + data.message); btn.innerHTML = originalText; btn.disabled = false;
+            }
+        }).catch(err => {
+            alert("❌ Lỗi kết nối mạng khi Gán đơn!"); btn.innerHTML = originalText; btn.disabled = false;
+        });
+    }
+
+    function createSellAdForConfirmed(btn) {
+        const configKey = btn.getAttribute('data-config');
+        const fiat = btn.getAttribute('data-fiat');
+        const priceStr = btn.getAttribute('data-price');
+        const paymentsList = JSON.parse(btn.getAttribute('data-pays'));
+        const idx = btn.getAttribute('data-idx');
+        
+        let localTimeout = null;
+        const showMsg = (text, type='danger') => {
+            const container = document.getElementById(`sell-msg-${configKey}`);
+            if (container) {
+                let formattedText = text.replace(/\n/g, '<br>');
+                container.innerHTML = `<div class="alert alert-${type} py-2 px-3 mb-0 shadow-sm" style="font-size:0.85rem; word-break: break-word;">${formattedText}</div>`;
+                if (localTimeout) clearTimeout(localTimeout);
+                localTimeout = setTimeout(() => { container.innerHTML = ''; }, 60000); // 60 GIÂY
+            } else {
+                alert(text); 
+            }
+        };
+
+        if (!priceStr || priceStr === '0' || priceStr === 'N/A') {
+            showMsg('❌ Lỗi: Bảng giá WordPress chưa trả về giá Bán hợp lệ.', 'danger'); return;
+        }
+
+        const tbodyBuyId = `tbody-0-${idx}`; 
+        const tbodyBuy = document.getElementById(tbodyBuyId);
+        
+        if (!tbodyBuy) {
+            showMsg('❌ Lỗi phần mềm: Không tìm thấy bảng cấu hình Mua tương ứng.', 'danger'); return;
+        }
+        
+        let targetOrders = [];
+        let activeSellFiats = getActiveSellFiats(); 
+
+        const rows = tbodyBuy.querySelectorAll('tr');
+        
+        rows.forEach(tr => {
+            const html = tr.innerHTML;
+            if (html.includes('⏳ Đơn Pending') && html.includes('✅ Đã xác nhận')) {
+                const idMatch = html.match(/class="font-monospace[^>]*>(\d+)</);
+                const fiatMatch = html.match(/class="text-danger fw-bold fs-6">([\d,\.]+)\s*<span/);
+                const pTypeMatch = html.match(/data-ptype="([^"]*)"/);
+                
+                if (idMatch && fiatMatch) {
+                    let buyFiatAmt = parseFloat(fiatMatch[1].replace(/,/g, ''));
+                    let pTypeNumeric = pTypeMatch ? pTypeMatch[1].trim() : "";
+                    let isDuplicate = activeSellFiats.some(sellAmt => Math.abs(sellAmt - buyFiatAmt) < 0.01);
+                    
+                    if (!isDuplicate) {
+                        targetOrders.push({
+                            order_id: idMatch[1],
+                            fiat_amt: buyFiatAmt,
+                            payment_type: pTypeNumeric
+                        });
+                        activeSellFiats.push(buyFiatAmt); 
+                    }
+                }
+            }
+        });
+        
+        if (targetOrders.length === 0) {
+            showMsg('⚠️ Không có đơn Mua nào đủ điều kiện cần tạo Bán! (Hoặc đã tạo / đang pending bên Bán)', 'warning');
+            return;
+        }
+        
+        const confirmMsg = `Phát hiện <strong>${targetOrders.length}</strong> đơn Mua hợp lệ chưa có Ad Bán.<br>Tiến hành tạo QC Bán với mức giá: <strong class="text-danger">${priceStr}</strong> ?`;
+        
+        showBootstrapConfirm("Xác nhận tạo Quảng cáo Bán", confirmMsg, () => {
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '⏳ Đang xử lý...'; 
+            btn.disabled = true;
+            
+            fetch('/api/create_sell_ads_for_confirmed', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ config_key: configKey, fiat: fiat, price: priceStr, payments: paymentsList, orders: targetOrders })
+            }).then(r => r.json()).then(data => {
+                if(data.status === 'success'){
+                    let hasError = data.message.includes('❌');
+                    showMsg(data.message, hasError ? 'danger' : 'success');
+                    
+                    if(!hasError) {
+                        setTimeout(() => { 
+                            if (typeof loadAdsList === 'function') loadAdsList();
+                            else if (typeof loadAdsListSilent === 'function') loadAdsListSilent();
+                        }, 4000);
+                    }
+                } else {
+                    showMsg('❌ Lỗi từ Server: ' + data.message, 'danger');
+                }
+                btn.innerHTML = originalText; btn.disabled = false;
+            }).catch(e => {
+                showMsg('❌ Lỗi kết nối mạng tới Server Bot.', 'danger');
+                btn.innerHTML = originalText; btn.disabled = false;
+            });
+        });
+    }
+</script>

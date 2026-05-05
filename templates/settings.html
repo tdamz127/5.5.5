@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Cài đặt - Bybit P2P Bot</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+    <style>
+        .badge-payment { background-color: #e9ecef; color: #495057; font-size: 0.8rem; font-weight: normal; padding: 5px 8px; border-radius: 6px; border: 1px solid #dee2e6; margin-right: 4px; display: inline-block; margin-bottom: 4px;}
+        .table th { font-size: 0.85rem; vertical-align: middle; }
+        .select2-container .select2-selection--multiple { min-height: 38px; border-color: #dee2e6; }
+        .select2-container--default .select2-selection--multiple .select2-selection__choice { background-color: #e9ecef; border: 1px solid #ced4da; color: #212529; }
+    </style>
+</head>
+<body class="bg-light">
+
+<!-- NHÚNG THANH MENU ĐIỀU HƯỚNG CHUNG -->
+{% include 'navbar.html' %}
+
+<div class="container-fluid mt-2 mb-5 px-4">
+    <h2 class="mb-4">Hệ thống Auto Fetch P2P Bybit</h2>
+    
+    <div class="row">
+        <div class="col-xl-9 col-lg-8">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-primary text-white">Quản lý Thị trường Fiat & Chiến thuật (Mặc định USDT)</div>
+                <div class="card-body">
+                    
+                    <div class="d-flex justify-content-between align-items-center mb-4 p-3 bg-light border rounded">
+                        <h6 class="fw-bold m-0 text-secondary">✋ Thêm Thị trường Thủ công</h6>
+                        <form action="/add_market" method="POST" class="d-flex m-0">
+                            <input type="text" name="currency" class="form-control form-control-sm me-2" placeholder="VD: VND, EUR..." required>
+                            <button type="submit" class="btn btn-sm btn-success px-3">Thêm</button>
+                        </form>
+                    </div>
+
+                    <form action="/update_margins" method="POST">
+                        <h6 class="fw-bold mt-2 text-info">🤖 Thị trường Tự động (Đồng bộ từ WordPress)</h6>
+                        <div class="table-responsive">
+                            <table class="table table-bordered text-center mb-4 align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Tiền tệ</th>
+                                        <th width="15%">Ghi chú</th>
+                                        <th width="10%" class="text-danger">Lãi TC (%)</th>
+                                        <th width="10%">Top Bán</th>
+                                        <th width="12%" class="text-primary">Boost (%)</th>
+                                        <th width="10%">Cảnh báo (%)</th>
+                                        <th>Trạng thái</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for m in markets_auto %}
+                                    <tr>
+                                        <td><b class="text-primary">{{ m.currency }}</b></td>
+                                        <td><input type="text" name="note_{{ m.currency }}" class="form-control form-control-sm text-secondary" value="{{ notes.get(m.currency, '') }}" placeholder="Ghi chú..."></td>
+                                        <td><input type="number" step="any" name="margin_{{ m.currency }}" class="form-control form-control-sm text-center text-danger fw-bold" value="{{ margins.get(m.currency, 0.0) }}"></td>
+                                        <td><input type="number" step="1" name="max_top_sell_{{ m.currency }}" class="form-control form-control-sm text-center fw-bold" value="{{ max_top_sells.get(m.currency, 5) }}"></td>
+                                        <td><input type="number" step="any" name="margin_share_pct_{{ m.currency }}" class="form-control form-control-sm text-center text-primary fw-bold" value="{{ margin_share_pcts.get(m.currency, 50.0) }}"></td>
+                                        <td><input type="number" step="any" name="alert_{{ m.currency }}" class="form-control form-control-sm text-center text-warning fw-bold bg-light" value="{{ alerts.get(m.currency, 0.0) }}"></td>
+                                        <td><span class="badge bg-success">Luôn bật</span></td>
+                                    </tr>
+                                    {% else %}
+                                    <tr><td colspan="7" class="text-muted small">Chưa có thị trường tự động nào được đồng bộ.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <h6 class="fw-bold mt-4 text-secondary">📋 Danh sách Thị trường Thủ công</h6>
+                        <div class="table-responsive">
+                            <table class="table table-bordered text-center align-middle mb-3">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Tiền tệ</th>
+                                        <th width="15%">Ghi chú</th>
+                                        <th width="10%" class="text-danger">Lãi TC (%)</th>
+                                        <th width="10%">Top Bán</th>
+                                        <th width="12%" class="text-primary">Boost (%)</th>
+                                        <th width="10%">Cảnh báo (%)</th>
+                                        <th>Hành động</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for m in markets_manual %}
+                                    <tr>
+                                        <td><b class="text-primary">{{ m.currency }}</b></td>
+                                        <td><input type="text" name="note_{{ m.currency }}" class="form-control form-control-sm text-secondary" value="{{ notes.get(m.currency, '') }}" placeholder="Ghi chú..."></td>
+                                        <td><input type="number" step="any" name="margin_{{ m.currency }}" class="form-control form-control-sm text-center text-danger fw-bold" value="{{ margins.get(m.currency, 0.0) }}"></td>
+                                        <td><input type="number" step="1" name="max_top_sell_{{ m.currency }}" class="form-control form-control-sm text-center fw-bold" value="{{ max_top_sells.get(m.currency, 5) }}"></td>
+                                        <td><input type="number" step="any" name="margin_share_pct_{{ m.currency }}" class="form-control form-control-sm text-center text-primary fw-bold" value="{{ margin_share_pcts.get(m.currency, 50.0) }}"></td>
+                                        <td><input type="number" step="any" name="alert_{{ m.currency }}" class="form-control form-control-sm text-center text-warning fw-bold bg-light" value="{{ alerts.get(m.currency, 0.0) }}"></td>
+                                        <td>
+                                            <a href="/toggle_market/{{ m.id }}" class="btn btn-sm btn-warning text-dark">Tắt/Bật</a>
+                                            <a href="/delete_market/{{ m.id }}" class="btn btn-sm btn-danger">Xóa</a>
+                                        </td>
+                                    </tr>
+                                    {% else %}
+                                    <tr><td colspan="7" class="text-muted small">Chưa có thị trường thủ công nào được thêm.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="text-end mt-3 border-top pt-3">
+                            <p class="small text-muted mb-2 text-start">
+                                <b>Top Bán:</b> Giới hạn quét tìm khe hở khổng lồ nằm trong phạm vi N người Bán đầu tiên.<br>
+                                <b>Boost (%):</b> Trích % từ Lãi vượt mức tiêu chuẩn để đẩy Giá leo Rank (Luân phiên). 0 = Tắt.<br>
+                                * Nếu để <b>Cảnh báo = 0</b>, hệ thống sẽ lấy mức <b>Ngưỡng báo động chung</b>  cột bên phải.
+                            </p>
+                            <button type="submit" class="btn btn-primary fw-bold shadow-sm px-4 py-2">💾 Lưu toàn bộ Cấu hình (Lãi + Chiến thuật + Ghi chú)</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-info text-white fw-bold d-flex justify-content-between align-items-center">
+                    <div>
+                        <span class="d-block">🌐 Dữ liệu Cấu hình Phương Thức Thanh Toán (Từ WordPress)</span>
+                        <small class="fw-normal" style="font-size: 0.8rem;">Cập nhật lúc: <b class="text-warning">{{ wp_last_update }}</b> (UTC+7)</small>
+                    </div>
+                    <form action="/refresh_wp" method="POST" class="m-0">
+                        <button type="submit" class="btn btn-sm btn-light text-info fw-bold shadow-sm">🔄 Cập nhật ngay</button>
+                    </form>
+                </div>
+                <div class="card-body p-0">
+                    <form action="/update_payment_filters" method="POST" class="m-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0 align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-4" width="30%">Thị trường (Fiat/Coin)</th>
+                                        <th>Các Phương Thức Yêu Cầu (Bỏ tích để loại bỏ khỏi tính toán)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% if wp_data %}
+                                        {% for row in wp_data %}
+                                        <tr>
+                                            <td class="ps-4 fw-bold text-success">{{ row.fiat }} / {{ row.coin }}</td>
+                                            <td>
+                                                {% for p in row.payments_mapped %}
+                                                    {% set is_active = p in row.payments_active %}
+                                                    <label class="badge-payment" style="cursor: pointer; opacity: {% if is_active %}1{% else %}0.5{% endif %}; transition: opacity 0.2s ease;">
+                                                        <input class="form-check-input m-0 me-1" type="checkbox" name="active_payments_{{ row.fiat }}[]" value="{{ p }}" {% if is_active %}checked{% endif %}>
+                                                        {{ p }}
+                                                    </label>
+                                                {% endfor %}
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    {% else %}
+                                        <tr>
+                                            <td colspan="2" class="text-center py-4 text-muted">
+                                                Không lấy được dữ liệu cấu hình hoặc chưa cài đặt trên WordPress.<br>
+                                                <small>(Bot sẽ bỏ qua điều kiện thanh toán nếu trống)</small>
+                                            </td>
+                                        </tr>
+                                    {% endif %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% if wp_data %}
+                        <div class="p-3 bg-light text-end border-top">
+                            <button type="submit" class="btn btn-primary btn-sm fw-bold px-4 shadow-sm">💾 Lưu Bộ Lọc PTTT</button>
+                        </div>
+                        {% endif %}
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-lg-4">
+            <div class="card shadow-sm">
+                <div class="card-header bg-dark text-white">Thời gian chạy & Các bộ lọc</div>
+                <div class="card-body">
+                    <form action="/update_cron" method="POST">
+                        <label class="form-label fw-bold">Thời gian tự động lấy dữ liệu thị trường (phút):</label>
+                        <input type="number" name="interval" class="form-control mb-3" value="{{ setting.cron_interval }}" min="1">
+                        
+                        <label class="form-label text-primary fw-bold">► Các Bộ Lọc Ẩn Các Quảng Cáo:</label>
+                        <br>
+                        <label class="form-label">1. Ẩn nếu biên độ (Max - Min) USDT &lt;</label>
+                        <input type="number" step="any" name="min_max_diff" class="form-control mb-1" value="{{ setting.min_max_diff|default(0) }}" min="0">
+                        <div class="form-text mb-3">Ví dụ: 100. (Chênh lệch quá bé thì bỏ)</div>
+
+                        <label class="form-label">2. Ẩn nếu Min USDT &gt;</label>
+                        <input type="number" step="any" name="min_usdt_limit" class="form-control mb-1" value="{{ setting.min_usdt_limit|default(0) }}" min="0">
+                        <div class="form-text mb-3">Ví dụ: 1000. (Yêu cầu nạp tối thiểu quá to thì bỏ)</div>
+
+                        <label class="form-label">3. Ẩn nếu Max USDT &lt;</label>
+                        <input type="number" step="any" name="max_usdt_limit" class="form-control mb-1" value="{{ setting.max_usdt_limit|default(0) }}" min="0">
+                        <div class="form-text mb-3">Ví dụ: 50. (Cho mua tối đa quá ít thì bỏ)</div>
+                        
+                        <label class="form-label">4. Ẩn nếu Tỷ lệ hoàn thành &lt;</label>
+                        <input type="number" step="any" name="min_execute_rate" class="form-control mb-1" value="{{ setting.min_execute_rate|default(0) }}" min="0" max="100">
+                        <div class="form-text mb-4">Ví dụ: 90. (Dưới 90% thì bỏ)</div>
+
+                        <hr>
+                        
+                        <label class="form-label text-danger fw-bold">► Nhận diện Top 1 Phá Giá:</label>
+                        <br>
+                        <label class="form-label">5. Hệ số nhận diện Phá giá (N)</label>
+                        <input type="number" step="any" name="outlier_n" class="form-control mb-1" value="{{ setting.outlier_n|default(3.0) }}" min="1">
+                        <div class="form-text mb-3 text-muted" style="font-size: 0.8rem;">
+                            Khoảng cách giá của ông Top 1 nếu gấp <b>N lần</b> khoảng cách trung bình của thị trường sẽ bị coi là phá giá. Khuyên dùng: <b>3</b>.
+                        </div>
+
+                        <label class="form-label">6. Biên độ Phá giá tối thiểu (%)</label>
+                        <input type="number" step="any" name="outlier_percent" class="form-control mb-1" value="{{ setting.outlier_percent|default(0.1) }}" min="0">
+                        <div class="form-text mb-4 text-muted" style="font-size: 0.8rem;">
+                            Mức chênh lệch tối thiểu của Top 1 so với Top 2. Dùng để chống bẫy khi thị trường đi ngang. Khuyên dùng: <b>0.1</b>%.
+                        </div>
+
+                        <hr>
+
+                        <!-- TÍNH NĂNG CẢNH BÁO LỪA ĐẢO SCAM -->
+                        <label class="form-label fw-bold" style="color: #dc3545;">► Cảnh báo Lừa ảo (Chỉ xét Đơn BÁN - Sell):</label>
+                        <br>
+                        <label class="form-label">Điều kiện 1: Bỏ qua đơn Bán nhỏ (USDT) &lt;</label>
+                        <input type="number" step="any" name="scam_min_usdt" class="form-control mb-1" value="{{ setting.scam_min_usdt|default(200.0) }}" min="0">
+                        <div class="form-text mb-3 text-muted" style="font-size: 0.8rem;">
+                            Đơn BÁN phải <b>&gt;= ngưỡng này</b> mới bắt đầu quy trình xét Lừa đảo. Các Đơn Mua (Buy) luôn an toàn và được bỏ qua. Ví dụ: <b>200</b> USDT.
+                        </div>
+
+                        <label class="form-label">Điều kiện 2: Ngưỡng Lịch sử (Cò con) &lt;</label>
+                        <input type="number" step="any" name="scam_history_usdt" class="form-control mb-1" value="{{ setting.scam_history_usdt|default(150.0) }}" min="0">
+                        <div class="form-text mb-3 text-muted" style="font-size: 0.8rem;">
+                            Nếu Trung bình 30d HOẶC Toàn thời gian <b>&lt; ngưỡng này</b> thì mới bị xét là cò con. Dưới ngưỡng sẽ bị xét tiếp ĐK 3. Ví dụ: <b>150</b> USDT.
+                        </div>
+
+                        <label class="form-label text-danger">Điều kiện 3.1: Đột biến Cấp 1 (Cảnh báo Đỏ) (%)</label>
+                        <input type="number" step="any" name="scam_spike_percent" class="form-control mb-1" value="{{ setting.scam_spike_percent|default(300.0) }}" min="100">
+                        <div class="form-text mb-3 text-muted" style="font-size: 0.8rem;">
+                            Bật cờ ĐỎ nếu số lượng USDT của lệnh Bán hiện tại <b>BẰNG X%</b> so với TB cộng lịch sử. Ví dụ: nhập <b>300</b> (nghĩa là gấp 3 lần lịch sử).
+                        </div>
+                        
+                        <!-- CẤP ĐỘ 2: MÀU TÍM -->
+                        <label class="form-label fw-bold" style="color: #8e44ad;">Điều kiện 3.2: Đột biến Cấp 2 (Cảnh báo Tím) (%)</label>
+                        <input type="number" step="any" name="scam_spike_percent_tier2" class="form-control mb-1 border-primary" value="{{ setting.scam_spike_percent_tier2 if setting and setting.scam_spike_percent_tier2 is not none else 1000 }}" min="100">
+                        <div class="form-text mb-4 text-muted" style="font-size: 0.8rem;">
+                            Mức độ cực kỳ đột biến để hiện thẻ màu TÍM. Ví dụ: nhập <b>1000</b> (gấp 10 lần lịch sử).
+                        </div>
+                        
+                        <!-- TÍNH NĂNG MIỄN TRỪ SCAM MỚI -->
+                        <hr>
+                        <label class="form-label text-success fw-bold">► Luật Miễn Trừ Lừa Đảo (Ưu tiên):</label>
+                        <br>
+                        
+                        <label class="form-label">Miễn trừ Tối Thượng nếu Tổng Giao Dịch &gt; </label>
+                        <input type="number" step="any" name="scam_exempt_z" id="exempt_z_input" class="form-control mb-1 border-success" value="500000" style="border-width: 2px;">
+                        <div class="form-text mb-3 text-muted" style="font-size: 0.8rem;">
+                            Chỉ cần đáp ứng <b>1 ĐIỀU KIỆN NÀY</b> là tự động miễn trừ an toàn (Luật Z). Ví dụ: <b>500000</b>.
+                        </div>
+
+                        <label class="form-label text-primary">Hoặc Miễn trừ Kép nếu Tổng Giao Dịch &gt; </label>
+                        <input type="number" step="any" name="scam_exempt_volume" id="exempt_vol_input" class="form-control mb-1" value="50000">
+                        <div class="form-text mb-3 text-muted" style="font-size: 0.8rem;">
+                            Tổng khối lượng giao dịch từ trước tới nay lớn hơn ngưỡng này. Ví dụ: <b>50000</b>.
+                        </div>
+
+                        <label class="form-label text-primary">VÀ Trung bình USDT/đơn &gt; </label>
+                        <input type="number" step="any" name="scam_exempt_avg" id="exempt_avg_input" class="form-control mb-1" value="500">
+                        <div class="form-text mb-4 text-muted" style="font-size: 0.8rem;">
+                            Tổng khối lượng chia cho tổng số đơn hoàn thành lớn hơn ngưỡng này. Ví dụ: <b>500</b>.
+                        </div>
+                        
+                        <hr>
+
+                        <!-- TÍNH NĂNG BLACKLIST / WHITELIST -->
+                        <div class="mb-3">
+                            <label class="form-label text-dark fw-bold mb-1">❌ Blacklist Quốc gia (Chặn):</label>
+                            <select name="blacklist_countries[]" class="form-control select2" multiple="multiple" style="width: 100%;">
+                                {% for code, name in all_countries.items() %}
+                                    <option value="{{ code }}" {% if code in current_blacklist %}selected{% endif %}>{{ name }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text text-muted mt-1" style="font-size: 0.8rem;">
+                                Các quốc gia được chọn sẽ <b>Luôn luôn bị gắn Cờ Lừa đảo</b>, bất chấp các điều kiện khác.
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label text-success fw-bold mb-1">✅ Whitelist Quốc gia (Ưu tiên):</label>
+                            <select name="whitelist_countries[]" class="form-control select2" multiple="multiple" style="width: 100%;">
+                                {% for code, name in all_countries.items() %}
+                                    <option value="{{ code }}" {% if code in current_whitelist %}selected{% endif %}>{{ name }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text text-muted mt-1" style="font-size: 0.8rem;">
+                                Các quốc gia được chọn sẽ <b>Luôn an toàn (Bỏ qua Cờ Lừa đảo)</b>, bất chấp các điều kiện khác (ngoại trừ Blacklist).
+                            </div>
+                        </div>
+
+                        <hr>
+
+                        <label class="form-label fw-bold" style="color: #ff8c00;">► Cảnh báo Biến động Chung (Dự phòng):</label>
+                        <br>
+                        <label class="form-label">7. Ngưỡng báo động chung (%)</label>
+                        <input type="number" step="any" name="alert_threshold" class="form-control mb-1" value="{{ setting.alert_threshold|default(0.5) }}" min="0">
+                        <div class="form-text mb-4 text-muted" style="font-size: 0.8rem;">
+                            Sẽ được áp dụng cho những thị trường nào bác bỏ trống (hoặc để = 0) ở bảng Cảnh báo bên trái. Khuyên dùng: <b>0.5</b>%.
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 fw-bold">Lưu thay đổi bộ lọc</button>
+                    </form>
+                    <hr>
+                    <p class="text-muted small mb-0">* Bot đang chạy ngầm và tự động lấy cả 2 chiều MUA và BÁN USDT đối với các thị trường đang bật.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script>
+    $(document).ready(function() {
+        $('.select2').select2({
+            placeholder: "Gõ để tìm kiếm quốc gia...",
+            allowClear: true
+        });
+
+        fetch('/api/extension_settings')
+            .then(res => res.json())
+            .then(data => {
+                if(data.status === 'success') {
+                    if(data.scam_exempt_z !== undefined) {
+                        document.getElementById('exempt_z_input').value = data.scam_exempt_z;
+                    }
+                    if(data.scam_exempt_volume !== undefined) {
+                        document.getElementById('exempt_vol_input').value = data.scam_exempt_volume;
+                    }
+                    if(data.scam_exempt_avg !== undefined) {
+                        document.getElementById('exempt_avg_input').value = data.scam_exempt_avg;
+                    }
+                }
+            })
+            .catch(err => console.error("Lỗi lấy thông số Scam Exempt:", err));
+    });
+</script>
+</body>
+</html>
